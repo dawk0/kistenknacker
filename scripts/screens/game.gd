@@ -1,6 +1,9 @@
 extends Control
-## Endloser Kisten-Flow: eine Kiste nach der anderen, kein Level-Menü.
-## Typen: Riss (3D), Klopf (Simon), Zeiger (Timing). 3-Sterne-Serien -> COMBO -> MADNESS.
+## Clicker-Kisten-Flow: eine Riss-Kiste nach der anderen, kein Level-Menü.
+## Finde den Riss (Tippen gibt heiß/kalt) und klicke auf die Riss-Stelle — je später,
+## desto mehr Treffer (Cracks wachsen) sind nötig, bis die Kiste explodiert.
+## Auto-Clicker (ab Kiste 20 im In-Game-Shop) trifft die Riss-Stelle automatisch.
+## 3-Sterne-Serien -> COMBO -> MADNESS. Shop-Overlay pausiert die Kiste.
 
 signal nav(where: String, arg)
 signal toast_requested(text: String)
@@ -12,11 +15,7 @@ var time_left: float = 30.0
 var finished: bool = false
 var resolving: bool = false
 var crack: CrackCrate
-var rhythm: RhythmCrate
-var stop_crate: StopCrate
 var crate3d: Crate3DView
-var rhythm_view: RhythmView
-var stop_view: StopView
 var coach: LLMCoach
 
 var _stage: Control
@@ -29,6 +28,9 @@ var _combo_label: Label
 var _madness_label: Label
 var _item_buttons := {}
 var _overlay: Control
+var _shop_panel: ShopPanel
+var _shop_open: bool = false
+var _auto_t: float = 0.0
 var _flash: ColorRect
 var _bar_normal: StyleBoxFlat
 var _bar_warn: StyleBoxFlat
@@ -48,6 +50,7 @@ func _ready() -> void:
 	_fx.z_index = 10
 	add_child(_fx)
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameState.splitters_changed.connect(_on_balance_changed)
 	_start_crate(crate_number)
 
 # --- Kisten-Flow -----------------------------------------------------------
@@ -63,20 +66,18 @@ func _start_crate(lvl: int) -> void:
 	for c in _fx.get_children():
 		c.queue_free()
 	_overlay = null
+	_shop_panel = null
+	_shop_open = false
 	_stage = Control.new()
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_stage)
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# GUI-Picking ignoriert z_index und nimmt das spaetere Geschwisterkind:
-	# _fx muss nach _stage stehen, damit das Fail-Overlay Klicks bekommt.
+	# _fx muss nach _stage stehen, damit Overlays (Shop / Fail) Klicks bekommen.
 	move_child(_fx, get_child_count() - 1)
 	# Zustand zurücksetzen
 	crack = null
-	rhythm = null
-	stop_crate = null
 	crate3d = null
-	rhythm_view = null
-	stop_view = null
 	finished = false
 	resolving = false
 	_flash = null
@@ -89,17 +90,11 @@ func _start_crate(lvl: int) -> void:
 	data = LevelGenerator.generate(crate_number)
 	limit = float(data["limit"])
 	time_left = limit
-	match str(data["type"]):
-		"rhythm":
-			rhythm = RhythmCrate.new()
-			rhythm.setup(data)
-		"stop":
-			stop_crate = StopCrate.new()
-			stop_crate.setup(data)
-		_:
-			crack = CrackCrate.new()
-			crack.setup(data)
+	crack = CrackCrate.new()
+	crack.setup(data)
 	_madness_active = GameState.combo >= 2
+	var ai := GameState.autoclicker_interval()
+	_auto_t = minf(ai * 0.5, 0.55) if ai > 0.0 and GameState.autoclicker_unlocked(crate_number) else 0.0
 	if coach != null and is_instance_valid(coach):
 		coach.queue_free()
 	coach = LLMCoach.new()
@@ -161,41 +156,28 @@ func _build_ui() -> void:
 		_madness_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_thick_outline(_madness_label, 14)
 		v.add_child(_madness_label)
-	# Kiste
+	# Kiste (feste 3D-Ansicht, kein Rotieren)
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(center)
-	match str(data["type"]):
-		"rhythm":
-			rhythm_view = RhythmView.new(rhythm)
-			rhythm_view.solved.connect(_on_solved)
-			rhythm_view.wrong.connect(_on_rhythm_wrong)
-			rhythm_view.tone.connect(_on_rhythm_tone)
-			center.add_child(rhythm_view)
-		"stop":
-			stop_view = StopView.new(stop_crate)
-			stop_view.solved.connect(_on_solved)
-			stop_view.missed.connect(_on_stop_missed)
-			stop_view.hit.connect(_on_stop_hit)
-			center.add_child(stop_view)
-		_:
-			crate3d = Crate3DView.new(crack)
-			crate3d.set_palette_index(crate_number)
-			crate3d.set_madness(_madness_active)
-			crate3d.cell_probed.connect(_on_cell_probed)
-			crate3d.crack_found.connect(_on_solved)
-			center.add_child(crate3d)
+	crate3d = Crate3DView.new(crack)
+	crate3d.set_palette_index(crate_number)
+	crate3d.set_madness(_madness_active)
+	crate3d.cell_probed.connect(_on_cell_probed)
+	crate3d.crack_hit.connect(_on_crack_hit)
+	crate3d.crack_found.connect(_on_solved)
+	center.add_child(crate3d)
 	# Hinweiszeile
 	_hint_label = UIKit.label("", 23, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint_label.custom_minimum_size = Vector2(0, 62)
 	v.add_child(_hint_label)
-	# Items
+	# Items + Shop
 	var items_row := HBoxContainer.new()
 	items_row.add_theme_constant_override("separation", 8)
 	v.add_child(items_row)
-	for key in ["sonar", "frost", "trick", "tip"]:
-		var b := UIKit.button("", 19, UIKit.BTN, 78)
+	for key in ["sonar", "frost", "tip", "shop"]:
+		var b := UIKit.button("", 18, UIKit.BTN_ACCENT if key == "shop" else UIKit.BTN, 78)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(_on_item_pressed.bind(key))
 		items_row.add_child(b)
@@ -208,13 +190,17 @@ func _build_ui() -> void:
 	_refresh_items()
 	_refresh_time()
 
+func _on_balance_changed(_total: int) -> void:
+	if _item_buttons.has("shop"):
+		_refresh_items()
+
 # --- Frame -----------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	_t += delta
 	if _madness_label != null and is_instance_valid(_madness_label) and _madness_active and not finished:
 		_madness_label.add_theme_color_override("font_color", Color.from_hsv(fmod(_t * 0.45, 1.0), 0.85, 1.0))
-	if data.is_empty() or finished or resolving:
+	if data.is_empty() or finished or resolving or _shop_open:
 		return
 	if _madness_active:
 		_chaos_t -= delta
@@ -225,19 +211,22 @@ func _process(delta: float) -> void:
 				_flash.color = Color.from_hsv(fmod(_t * 0.45 + 0.5, 1.0), 0.7, 1.0, 0.10)
 				var tw := create_tween()
 				tw.tween_property(_flash, "color:a", 0.0, 0.25)
+	# Auto-Clicker: trifft automatisch die Riss-Zelle
+	var interval := GameState.autoclicker_interval()
+	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
+		_auto_t -= delta
+		if _auto_t <= 0.0:
+			_auto_t = interval
+			crate3d.auto_hit()
+			if finished or resolving:
+				return
 	time_left -= delta
 	_refresh_time()
 	if time_left <= 0.0:
 		_on_timeout()
 
 func _start_taunt() -> void:
-	match str(data["type"]):
-		"rhythm":
-			_hint_label.text = Loc.t("taunt_rhythm")
-		"stop":
-			_hint_label.text = Loc.t("taunt_stop")
-		_:
-			_hint_label.text = Loc.t("taunt_crack")
+	_hint_label.text = Loc.t("taunt_crack")
 	if not bool(GameState.settings.get("llm", false)):
 		return
 	coach.taunt(data, func(text: String) -> void:
@@ -270,23 +259,21 @@ func _refresh_time() -> void:
 		_time_bar.add_theme_stylebox_override("fill", _bar_normal if state == 0 else (_bar_warn if state == 1 else _bar_danger))
 
 func _refresh_items() -> void:
-	var is_crack := crack != null
-	var has_trick := rhythm != null or stop_crate != null
 	for key in _item_buttons:
 		var b: Button = _item_buttons[key]
 		match key:
 			"sonar":
 				b.text = Loc.t("sonar", [int(GameState.items.get("sonar", 0))])
-				b.disabled = finished or not is_crack or int(GameState.items.get("sonar", 0)) <= 0
+				b.disabled = finished or int(GameState.items.get("sonar", 0)) <= 0
 			"frost":
 				b.text = Loc.t("frost", [int(GameState.items.get("frost", 0))])
 				b.disabled = finished or int(GameState.items.get("frost", 0)) <= 0
-			"trick":
-				b.text = Loc.t("trick", [int(GameState.items.get("trick", 0))])
-				b.disabled = finished or not has_trick or int(GameState.items.get("trick", 0)) <= 0
 			"tip":
 				b.text = Loc.t("ai_tip")
 				b.disabled = finished
+			"shop":
+				b.text = Loc.t("shop_btn", [GameState.splitters])
+				b.disabled = resolving
 
 # --- Kisten-Events ---------------------------------------------------------
 
@@ -303,31 +290,33 @@ func _on_cell_probed(cell: int) -> void:
 	var tw := create_tween()
 	tw.tween_property(_flash, "color:a", 0.0, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-func _on_rhythm_wrong() -> void:
-	if finished or resolving:
+func _on_crack_hit(info: Dictionary) -> void:
+	if crack == null:
 		return
-	time_left -= 5.0
-	GameState.play_sfx("wrong", 1.0, -3.0)
-	_shake(12.0)
-	_refresh_time()
-
-func _on_rhythm_tone(choice: int) -> void:
-	var pitch: float = [1.0, 1.25, 1.5, 0.8][clampi(choice, 0, 3)]
-	GameState.play_sfx("tap", pitch, -4.0)
-
-func _on_stop_missed() -> void:
-	if finished or resolving:
-		return
-	time_left -= 4.0
-	GameState.play_sfx("wrong", 1.0, -3.0)
-	_shake(10.0)
-	_refresh_time()
-
-func _on_stop_hit(_hits: int, _rounds: int) -> void:
-	GameState.play_sfx("tap", 1.45, -3.0)
+	var hits_done: int = int(info.get("hits_done", 1))
+	var hits_needed: int = int(info.get("hits_needed", 1))
+	var is_auto: bool = bool(info.get("auto", false))
+	var broken: bool = bool(info.get("broken", false))
+	# Saftiger Impact-Sound pro Hit hoeher; Auto-Clicker etwas leiser
+	var pitch := 0.95 + 0.07 * float(hits_done - 1) + (0.04 if is_auto else 0.0)
+	GameState.play_sfx("crack_hit", pitch, -4.0 if is_auto else 0.0)
+	# Ganzes Ding wackelt (Screen + Kiste im View)
+	_shake(11.0 + 4.0 * float(hits_done))
+	if _flash != null and is_instance_valid(_flash):
+		_flash.color = Color(1.0, 0.86, 0.35, 0.20 if is_auto else 0.34)
+		var tw := create_tween()
+		tw.tween_property(_flash, "color:a", 0.0, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if not broken:
+		var cp := size * 0.5 if size.x > 0.0 else Vector2(360, 560)
+		_spawn_confetti(Vector2(cp.x, cp.y * 0.82), 18 + hits_done * 7, 640.0)
+		if _hint_label != null and is_instance_valid(_hint_label):
+			if is_auto:
+				_hint_label.text = Loc.t("auto_click") if hits_needed <= 1 else Loc.t("auto_click_fmt", [hits_done, hits_needed])
+			else:
+				_hint_label.text = Loc.t("crack_hit_fmt", [hits_done, hits_needed]) if hits_needed > 1 else Loc.t("hint_0")
 
 func _on_item_pressed(key: String) -> void:
-	if finished or resolving:
+	if finished or resolving or _shop_open:
 		return
 	match key:
 		"sonar":
@@ -344,21 +333,35 @@ func _on_item_pressed(key: String) -> void:
 			GameState.play_sfx("powerup", 1.0, -5.0)
 			_hint_label.text = Loc.t("frost_hint")
 			_refresh_time()
-		"trick":
-			if (rhythm_view == null and stop_view == null) or not GameState.use_item("trick"):
-				return
-			if rhythm_view != null:
-				rhythm_view.auto_complete()
-				_hint_label.text = Loc.t("trick_rhythm_hint")
-			else:
-				stop_view.slow_time(5.0)
-				_hint_label.text = Loc.t("trick_stop_hint")
-			GameState.play_sfx("powerup", 1.0, -5.0)
 		"tip":
 			_hint_label.text = Loc.t("tip_loading")
 			coach.hint(data, func(text: String) -> void:
 				if not finished and _hint_label != null and is_instance_valid(_hint_label):
 					_hint_label.text = Loc.t("tip_fmt", [text]))
+		"shop":
+			_open_shop()
+	_refresh_items()
+
+# --- In-Game-Shop -----------------------------------------------------------
+
+func _open_shop() -> void:
+	if _shop_open or finished or resolving or _overlay != null:
+		return
+	_shop_open = true
+	_shop_panel = ShopPanel.new(crate_number)
+	_shop_panel.closed.connect(_close_shop)
+	_shop_panel.toast.connect(func(text: String) -> void:
+		if _hint_label != null and is_instance_valid(_hint_label):
+			_hint_label.text = text)
+	_fx.add_child(_shop_panel)
+	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameState.play_sfx("click", 1.0, -9.0)
+
+func _close_shop() -> void:
+	if _shop_panel != null and is_instance_valid(_shop_panel):
+		_shop_panel.queue_free()
+	_shop_panel = null
+	_shop_open = false
 	_refresh_items()
 
 # --- Knacken, Feiern, Weiter -------------------------------------------------

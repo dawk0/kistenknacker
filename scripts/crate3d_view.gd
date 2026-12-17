@@ -1,15 +1,20 @@
 class_name Crate3DView
 extends Control
-## 3D-Riss-Kiste aus einem Blender-Modell (GLB): frei drehbar per Drag (Touch/Maus).
-## Antippen trifft per Raycast die echte Modell-Geometrie, ordnet den Treffer einer
-## verborgenen Rasterzelle (6 Flächen x grid x grid) zu und zeigt einen schwebenden
-## Hinweis (HEISS/WARM/KUEHL/EISKALT). Die Riss-Zelle lässt die Kiste in ihre
-## einzelnen Modell-Bauteile explodieren (fliegen, taumeln, fallen, verschwinden).
+## 3D-Riss-Kiste (Clicker): Drag dreht die Kiste (User-gesteuert, KEIN Autospin).
+## - Tap trifft per Physik-Raycast die echte Modellgeometrie und ordnet den Treffer
+##   einer verborgenen Zelle (6 Flächen x grid x grid) zu.
+## - Fehltreffer: Distanz-Hinweis (HEISS/WARM/KUEHL/EISKALT) als Label3D.
+## - Treffer auf die Riss-Zelle: Kiste ruckt (Jolt), Riss-Mesh waechst, Label "RISS! x/y".
+##   Ab crate.hits_needed bricht die Kiste in ihre einzelnen Modell-Bauteile auseinander.
+## - auto_hit() wird vom Auto-Clicker-Item benutzt und trifft immer die Riss-Zelle.
 
-signal cell_probed(cell: int)
-signal crack_found
+signal cell_probed(cell: int)          # Fehltreffer (Distanz-Feedback)
+signal crack_hit(info: Dictionary)      # Jeder Treffer auf die Riss-Zelle (auch der letzte)
+signal crack_found                      # Kiste gebrochen
 
 const VIEW_SIZE := 620
+const YAW := 0.55
+const PITCH := 0.25
 const PALETTES := [
 	{"rim": Color("7cf2ff")},
 	{"rim": Color("ff7ad9")},
@@ -22,9 +27,9 @@ const SONAR_COLOR := Color(0.3, 0.8, 1.0)
 var crate: CrackCrate
 var model_index: int = 0
 var palette: Dictionary = PALETTES[0]
-var yaw: float = 0.55
-var pitch: float = 0.26
 var sonar_id: int = -1
+var yaw: float = YAW
+var pitch: float = PITCH
 
 var _container: SubViewportContainer
 var _viewport: SubViewport
@@ -46,6 +51,10 @@ var _madness: bool = false
 var _glow: OmniLight3D
 var _sonar_nodes: Array = []
 var _hints: Array = []
+var _crack_quad: MeshInstance3D
+var _crack_anchor: Vector3 = Vector3.ZERO
+var _jolt_amp: float = 0.0
+var _jolt_t: float = 0.0
 var _font: Font
 
 func _init(c: CrackCrate) -> void:
@@ -60,7 +69,7 @@ func set_palette_index(i: int) -> void:
 	palette = PALETTES[abs(i) % PALETTES.size()]
 
 func set_madness(on: bool) -> void:
-	## Madness-Modus: Kiste dreht sich von selbst, Regenbogen-Glühen pulsiert.
+	## Madness-Modus: Regenbogen-Glühen pulsiert (Kiste dreht sich NICHT von allein — nur der User dreht).
 	_madness = on
 
 func _ready() -> void:
@@ -121,7 +130,7 @@ func _build_environment() -> void:
 
 func _build_model() -> void:
 	_root = Node3D.new()
-	_root.rotation = Vector3(pitch, yaw, 0.0)
+	_root.rotation = Vector3(PITCH, YAW, 0.0)
 	_viewport.add_child(_root)
 	var inst: Node3D = CrateLibrary.instantiate(model_index)
 	if inst == null:
@@ -255,30 +264,51 @@ func _slab_hit(o: Vector3, d: Vector3) -> float:
 
 # --- Animation ------------------------------------------------------------
 
+func jolt(strength: float = 1.0) -> void:
+	## Kisten-Ruckler bei einem Treffer auf die Riss-Zelle (Kiste + Kamera-Bob zucken).
+	if _opened:
+		return
+	_jolt_amp = maxf(_jolt_amp, strength)
+	_jolt_t = 0.24
+
 func _process(delta: float) -> void:
 	_t += delta
-	if not _pressing:
-		yaw += _yaw_vel * delta
-		pitch = clampf(pitch + _pitch_vel * delta, -1.5, 1.5)
-	else:
-		_yaw_vel = lerpf(_yaw_vel, 0.0, minf(1.0, delta * 10.0))
-		_pitch_vel = lerpf(_pitch_vel, 0.0, minf(1.0, delta * 10.0))
-	var damp := pow(0.05, delta)
-	_yaw_vel *= damp
-	_pitch_vel *= damp
-	if _madness and not _opened:
-		yaw += 2.2 * delta
-		if _glow != null:
-			_glow.light_color = Color.from_hsv(fmod(_t * 0.35, 1.0), 0.7, 1.0)
-			_glow.light_energy = 2.2 + 1.0 * sin(_t * 9.0)
+	if not _opened:
+		if not _pressing:
+			yaw += _yaw_vel * delta
+			pitch = clampf(pitch + _pitch_vel * delta, -1.5, 1.5)
+		else:
+			_yaw_vel = lerpf(_yaw_vel, 0.0, minf(1.0, delta * 10.0))
+			_pitch_vel = lerpf(_pitch_vel, 0.0, minf(1.0, delta * 10.0))
+		var damp := pow(0.05, delta)
+		_yaw_vel *= damp
+		_pitch_vel *= damp
+	# kein Autospin (auch nicht im Madness-Modus) — nur Jolt-Shake + sanftes Bobben
+	var jitter := Vector3.ZERO
+	var jpos := Vector3.ZERO
+	if _jolt_t > 0.0 and not _opened:
+		_jolt_t = maxf(0.0, _jolt_t - delta)
+		var k := (_jolt_t / 0.24) * _jolt_amp
+		jitter = Vector3(randf_range(-1.0, 1.0) * 0.060 * k, randf_range(-1.0, 1.0) * 0.080 * k, randf_range(-1.0, 1.0) * 0.045 * k)
+		jpos = Vector3(randf_range(-1.0, 1.0) * 0.055 * k, randf_range(-1.0, 1.0) * 0.065 * k, 0.0)
+	elif _jolt_t <= 0.0:
+		_jolt_amp = 0.0
 	if _root != null:
-		_root.rotation = Vector3(pitch, yaw, 0.0)
-		_root.position = Vector3(0, sin(_t * 1.2) * 0.05, 0) if not _opened else Vector3.ZERO
+		if _opened:
+			_root.rotation = Vector3(pitch, yaw, 0.0)
+			_root.position = Vector3.ZERO
+		else:
+			_root.rotation = Vector3(pitch + jitter.x, yaw + jitter.y, jitter.z)
+			_root.position = Vector3(jpos.x, jpos.y + sin(_t * 1.2) * 0.04, 0.0)
+	if _madness and not _opened and _glow != null:
+		_glow.light_color = Color.from_hsv(fmod(_t * 0.35, 1.0), 0.7, 1.0)
+		_glow.light_energy = 2.2 + 1.0 * sin(_t * 9.0)
+	_update_crack_quad()
 	for n in _sonar_nodes:
 		if is_instance_valid(n):
 			(n as Node3D).scale = Vector3.ONE * (1.0 + 0.18 * sin(_t * 7.0))
 
-# --- Eingabe: Drag = drehen, Tap = prüfen ----------------------------------
+# --- Eingabe: Drag = drehen (User), Tap = pruefen ---------------------------
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -359,21 +389,142 @@ func _tap(pos: Vector2) -> void:
 			return
 		hit_local = o_local + d_local * th
 	var cell := _cell_from_local(hit_local)
-	var id: int = int(cell["id"])
-	var face: int = int(cell["face"])
-	var res: Dictionary = crate.probe(id)
-	var level: int = int(res["level"])
-	_pop(1.09 if bool(res["hit"]) else 1.05)
-	_show_hint(hit_local, face, level)
-	cell_probed.emit(id)
-	if bool(res["hit"]):
+	_apply_strike(int(cell["id"]), hit_local, int(cell["face"]), false)
+
+func auto_hit() -> void:
+	## Auto-Clicker: trifft immer die Riss-Zelle (gleiche Effekte wie ein manueller Treffer).
+	if crate == null or _opened or _root == null:
+		return
+	var id := crate.crack_id
+	_apply_strike(id, _cell_visual_pos(id), crate.crack_face, true)
+
+func _apply_strike(id: int, hit_local: Vector3, face: int, auto: bool) -> void:
+	var res: Dictionary = crate.strike(id)
+	if not bool(res["hit"]):
+		var level: int = int(res["level"])
+		_pop(1.03)
+		_show_hint_text(hit_local, face, CrackCrate.label_for(level), CrackCrate.color_for(level))
+		cell_probed.emit(id)
+		return
+	var hit_id: int = crate.crack_id
+	var hit_face: int = crate.crack_face
+	var p_hit := _cell_visual_pos(hit_id)
+	var hits_done: int = int(res["hits_done"])
+	var hits_needed: int = int(res["hits_needed"])
+	var broken: bool = bool(res["broken"])
+	var info := {"id": hit_id, "hits_done": hits_done, "hits_needed": hits_needed, "broken": broken, "auto": auto}
+	_clear_hints()
+	_reveal_crack(hit_id, float(hits_done) / float(maxi(1, hits_needed)))
+	jolt(1.0 + 0.32 * float(hits_done - 1))
+	_pop(1.11 if broken else 1.07)
+	var txt := Loc.t("hint_0")
+	if hits_needed > 1 and not broken:
+		txt = Loc.t("crack_hit_fmt", [hits_done, hits_needed])
+	_show_hint_text(p_hit, hit_face, txt, Color(1.0, 0.9, 0.25), 1.7)
+	crack_hit.emit(info)
+	if broken:
 		_opened = true
+		_jolt_t = 0.0
 		_yaw_vel = 0.0
 		_pitch_vel = 0.0
 		_clear_sonar()
 		_clear_hints()
 		_explode()
 		crack_found.emit()
+
+# --- Sichtbarer Riss auf dem Modell ---------------------------------------
+
+func _surface_point_for_cell(id: int, n_local: Vector3) -> Vector3:
+	## Sucht per Physik-Raycast die Modell-Oberflaeche in der Zelle. Bei mehreren
+	## Treffern (Deko ueber dem Koerper) wird der tiefste Treffer bevorzugt.
+	var base := _cell_visual_pos(id)
+	if _camera != null:
+		var world := _camera.get_world_3d()
+		if world != null:
+			var space := world.direct_space_state
+			if space != null:
+				var f: Dictionary = CrackCrate.FACES[crate.id_to_face(id)]
+				var r: Vector3 = f["r"]
+				var upv: Vector3 = f["u"]
+				var hr := (absf(r.x) * _half.x + absf(r.y) * _half.y + absf(r.z) * _half.z) / float(crate.grid)
+				var hu := (absf(upv.x) * _half.x + absf(upv.y) * _half.y + absf(upv.z) * _half.z) / float(crate.grid)
+				var inv := _root.transform.affine_inverse()
+				var n_world: Vector3 = (_root.transform.basis * n_local).normalized()
+				var best := Vector3.ZERO
+				var best_d := -1e9
+				var found := false
+				for oy in [-0.3, 0.0, 0.3]:
+					for ox in [-0.3, 0.0, 0.3]:
+						var p_local: Vector3 = base + r * (float(ox) * hr) + upv * (float(oy) * hu)
+						var origin_w: Vector3 = _root.transform * (p_local + n_local * 3.0)
+						var q := PhysicsRayQueryParameters3D.create(origin_w, origin_w - n_world * 6.0, 1)
+						var hit: Dictionary = space.intersect_ray(q)
+						if not hit.is_empty():
+							var hp: Vector3 = inv * (hit["position"] as Vector3)
+							var d: float = (hp - p_local).dot(n_local)
+							if not found or d > best_d:
+								best = hp
+								best_d = d
+								found = true
+				if found:
+					return best
+	return base
+
+func _reveal_crack(id: int, progress: float) -> void:
+	## Zeigt/aktualisiert das Crack-Decal an der Riss-Zelle; waechst mit jedem Treffer (3 Stufen).
+	if _crack_quad != null and is_instance_valid(_crack_quad):
+		_crack_quad.queue_free()
+		_crack_quad = null
+	var face: int = crate.id_to_face(id)
+	var f: Dictionary = CrackCrate.FACES[face]
+	var n: Vector3 = f["n"]
+	var r: Vector3 = f["r"]
+	var upv: Vector3 = f["u"]
+	var hr := (absf(r.x) * _half.x + absf(r.y) * _half.y + absf(r.z) * _half.z) / float(crate.grid)
+	var hu := (absf(upv.x) * _half.x + absf(upv.y) * _half.y + absf(upv.z) * _half.z) / float(crate.grid)
+	_crack_anchor = _surface_point_for_cell(id, n)
+	var cell_sz := maxf(minf(hr, hu) * 2.0, 0.34)
+	var stage := clampi(int(ceil(clampf(progress, 0.01, 1.0) * 3.0)), 1, 3)
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	var qs := cell_sz * 1.65
+	qm.size = Vector2(qs, qs)
+	q.mesh = qm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var tex_path := "res://assets/decals/crack_stage%d.png" % stage
+	if ResourceLoader.exists(tex_path):
+		mat.albedo_texture = load(tex_path)
+	mat.albedo_color = Color.WHITE
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.billboard_keep_scale = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 1
+	q.material_override = mat
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root.add_child(q)
+	_crack_quad = q
+	_update_crack_quad()
+
+func _update_crack_quad() -> void:
+	## Haelt das Decal leicht vor der verankerten Modelloberflaeche in Kamerarichtung.
+	if _crack_quad == null or not is_instance_valid(_crack_quad) or _root == null:
+		return
+	if _camera == null:
+		_crack_quad.position = _crack_anchor
+		return
+	var world_anchor: Vector3 = _root.transform * _crack_anchor
+	var cam_world: Vector3 = _camera.global_position
+	var dir_w: Vector3 = cam_world - world_anchor
+	if dir_w.length() < 0.001:
+		_crack_quad.position = _crack_anchor
+		return
+	dir_w = dir_w.normalized()
+	var local_pos: Vector3 = _root.transform.affine_inverse() * (world_anchor + dir_w * 0.14)
+	_crack_quad.position = local_pos
+
+# --- Hinweise / Labels ----------------------------------------------------
 
 func _make_ring(pos: Vector3, face: int, color: Color) -> Array:
 	var torus := TorusMesh.new()
@@ -396,24 +547,23 @@ func _make_ring(pos: Vector3, face: int, color: Color) -> Array:
 	_root.add_child(ring)
 	return [ring, mat]
 
-func _show_hint(p_local: Vector3, face: int, level: int) -> void:
+func _show_hint_text(p_local: Vector3, face: int, text: String, color: Color, ring_scale: float = 1.0) -> void:
 	var f: Dictionary = CrackCrate.FACES[face]
 	var n: Vector3 = f["n"]
-	var color: Color = CrackCrate.color_for(level)
 	var ring_info := _make_ring(p_local, face, color)
 	var ring: MeshInstance3D = ring_info[0]
 	var ring_mat: StandardMaterial3D = ring_info[1]
 	_hints.append(ring)
 	ring.scale = Vector3.ONE * 0.4
 	var rtw := ring.create_tween().set_parallel(true)
-	rtw.tween_property(ring, "scale", Vector3.ONE * 2.0, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	rtw.tween_property(ring, "scale", Vector3.ONE * (2.0 * ring_scale), 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	rtw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.42)
 	rtw.chain().tween_callback(ring.queue_free)
 	var l := Label3D.new()
-	l.text = CrackCrate.label_for(level)
+	l.text = text
 	l.font = _hint_font()
-	l.font_size = 100
-	l.pixel_size = 0.0042
+	l.font_size = 92 if text.length() <= 8 else 70
+	l.pixel_size = 0.0035
 	l.modulate = Color.WHITE
 	l.outline_modulate = color.darkened(0.25)
 	l.outline_size = 26
@@ -425,12 +575,12 @@ func _show_hint(p_local: Vector3, face: int, level: int) -> void:
 	l.line_spacing = 0
 	_root.add_child(l)
 	_hints.append(l)
-	var base_pos := p_local + n * 0.16 + Vector3(0, 0.05, 0)
+	var base_pos := p_local + n * 0.14 + Vector3(0, 0.06, 0)
 	l.position = base_pos
 	l.scale = Vector3.ONE * 0.35
 	var tw := l.create_tween().set_parallel(true)
 	tw.tween_property(l, "scale", Vector3.ONE * 1.12, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "position", base_pos + n * 0.34 + Vector3(0, 0.22, 0), 0.95).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "position", base_pos + n * 0.26 + Vector3(0, 0.20, 0), 0.95).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.32).set_delay(0.62)
 	tw.tween_property(l, "outline_modulate:a", 0.0, 0.32).set_delay(0.62)
 	tw.chain().tween_callback(l.queue_free)
@@ -488,6 +638,9 @@ func _explode() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = crate.crack_id * 7919 + crate.grid * 31 + 17
 	var dur := 0.95
+	if _crack_quad != null and is_instance_valid(_crack_quad):
+		_crack_quad.queue_free()
+		_crack_quad = null
 	for part in _parts:
 		var pivot: Node3D = part["node"]
 		if not is_instance_valid(pivot):

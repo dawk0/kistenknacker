@@ -5,16 +5,20 @@ signal splitters_changed(total: int)
 
 const _DEFAULT_SAVE := "user://save.json"
 
-const ITEM_BASE := {"sonar": 40, "frost": 30, "trick": 45}
-const UPGRADE_BASE := {"automat": 120, "value": 150, "offline": 100}
+const ITEM_BASE := {"sonar": 40, "frost": 30}
+const UPGRADE_BASE := {"automat": 120, "value": 150, "offline": 100, "autoclicker": 60}
+const UPGRADE_GROWTH := {"automat": 2.0, "value": 2.0, "offline": 2.0, "autoclicker": 1.65}
+const AUTOCLICKER_UNLOCK_LEVEL := 20
+const AUTOCLICKER_BASE_INTERVAL := 1.5
+const AUTOCLICKER_MIN_INTERVAL := 0.28
 
 var save_path: String = _DEFAULT_SAVE
 var splitters: int = 0
 var stars: Dictionary = {}          # Kiste -> 1..3
 var max_unlocked: int = 1          # nächste Kiste im endlosen Flow
 var combo: int = 0                  # Serie von 3-Sterne-Kisten -> MADNESS
-var items := {"sonar": 2, "frost": 2, "trick": 2}
-var idle := {"automat": 0, "value": 0, "offline": 0}
+var items := {"sonar": 2, "frost": 2}
+var idle := {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
 var settings := {
 	"lang": "en",
 	"music": true,
@@ -133,7 +137,19 @@ func buy_item(item: String) -> bool:
 
 func upgrade_price(key: String) -> int:
 	var base: int = int(UPGRADE_BASE.get(key, 100))
-	return int(float(base) * pow(2.0, float(idle.get(key, 0))))
+	var growth: float = float(UPGRADE_GROWTH.get(key, 2.0))
+	return int(float(base) * pow(growth, float(idle.get(key, 0))))
+
+func autoclicker_interval() -> float:
+	## Sekunden zwischen automatischen Treffern auf die Riss-Zelle (sinkt pro Stufe).
+	var lv := int(idle.get("autoclicker", 0))
+	if lv <= 0:
+		return 0.0
+	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(0.84, float(lv - 1)))
+
+func autoclicker_unlocked(crate_number: int = 1) -> bool:
+	## Auto-Clicker wird ab Kiste 20 im Shop freigeschaltet (höchster Fortschritt zählt).
+	return maxi(max_unlocked, crate_number) >= AUTOCLICKER_UNLOCK_LEVEL
 
 func buy_upgrade(key: String) -> bool:
 	if not idle.has(key):
@@ -256,8 +272,8 @@ func reset_all() -> void:
 	stars = {}
 	max_unlocked = 1
 	combo = 0
-	items = {"sonar": 2, "frost": 2, "trick": 2}
-	idle = {"automat": 0, "value": 0, "offline": 0}
+	items = {"sonar": 2, "frost": 2}
+	idle = {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
 	pool = 0.0
 	pending_offline = 0
 	save_now()

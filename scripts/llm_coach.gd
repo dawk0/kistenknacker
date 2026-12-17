@@ -7,7 +7,6 @@ var _http: HTTPRequest
 var _pending: Callable = Callable()
 
 const FALLBACK_TAUNT_KEYS := ["coach_taunt_0", "coach_taunt_1", "coach_taunt_2", "coach_taunt_3"]
-const FALLBACK_HINT_KEYS := {"crack": "coach_hint_crack", "rhythm": "coach_hint_rhythm", "stop": "coach_hint_stop"}
 
 func _ready() -> void:
 	_http = HTTPRequest.new()
@@ -59,34 +58,26 @@ func _on_request_completed(result: int, _code: int, _headers: PackedStringArray,
 		cb.call(text)
 
 func taunt(level_data: Dictionary, cb: Callable) -> void:
-	var ctx := "Level %d, Typ %s" % [int(level_data.get("level", 1)), str(level_data.get("type", "crack"))]
+	var ctx := "Kiste %d (Riss-Kiste, %d Treffer noetig)" % [int(level_data.get("level", 1)), int(level_data.get("hits", 1))]
 	var lang_name := "English" if Loc.lang == "en" else "German"
 	var msgs := [
-		{"role": "system", "content": "You are a cheeky but lovable crate spirit in a puzzle game called Kistenknacker. Reply in ONE short %s sentence (max 90 chars), no quotes, no emoji." % lang_name},
+		{"role": "system", "content": "You are a cheeky but lovable crate spirit in a clicker game called Kistenknacker. Reply in ONE short %s sentence (max 90 chars), no quotes, no emoji." % lang_name},
 		{"role": "user", "content": "Give a provocative taunt for the next crate. Context: %s. Average stars so far: %.1f." % [ctx, _avg_stars()]},
 	]
 	_ask_with_fallback(msgs, Loc.t(FALLBACK_TAUNT_KEYS[randi() % FALLBACK_TAUNT_KEYS.size()]), cb)
 
 func hint(level_data: Dictionary, cb: Callable) -> void:
 	var lvl := int(level_data.get("level", 1))
-	var typ := str(level_data.get("type", "crack"))
 	var secret := ""
-	match typ:
-		"crack":
-			var c: Dictionary = level_data["crack"]
-			secret = "Riss auf Fläche %d, Raster %dx%d, Position (%d,%d)." % [int(c["face"]), int(c["grid"]), int(c["grid"]), int(c["u"]) + 1, int(c["v"]) + 1]
-		"rhythm":
-			secret = "Sequenz der Farbknöpfe (0-3): %s" % str(level_data["rhythm"]["seq"])
-		"stop":
-			secret = "Runden: %d, Zonenmitten (0..1): %s, Halbbreite %.2f" % [int(level_data["stop"]["rounds"]), str(level_data["stop"]["zones"]), float(level_data["stop"]["zone_half"])]
-		_:
-			secret = "Unbekannter Kistentyp."
+	var c: Dictionary = level_data.get("crack", {})
+	if not c.is_empty():
+		secret = "Riss auf sichtbarer Flaeche %d, Raster %dx%d, Position (%d,%d), Treffer noetig: %d." % [int(c["face"]), int(c["grid"]), int(c["grid"]), int(c["u"]) + 1, int(c["v"]) + 1, int(level_data.get("hits", 1))]
 	var lang_name := "English" if Loc.lang == "en" else "German"
 	var msgs := [
-		{"role": "system", "content": "You are the AI hint giver in a puzzle game. Reply in ONE short %s sentence (max 110 chars) that helps without revealing the solution directly." % lang_name},
-		{"role": "user", "content": "Crate %d (%s). Secret: %s. Give a hint." % [lvl, typ, secret]},
+		{"role": "system", "content": "You are the AI hint giver in a clicker game. Reply in ONE short %s sentence (max 110 chars) that helps without revealing the solution directly." % lang_name},
+		{"role": "user", "content": "Crate %d. Secret: %s. Give a hint." % [lvl, secret]},
 	]
-	_ask_with_fallback(msgs, Loc.t(str(FALLBACK_HINT_KEYS.get(typ, "coach_hint_crack"))), cb)
+	_ask_with_fallback(msgs, Loc.t("coach_hint_crack"), cb)
 
 func _ask_with_fallback(msgs: Array, fallback: String, cb: Callable) -> void:
 	ask(msgs, func(text: String) -> void:

@@ -1,8 +1,9 @@
 class_name HintAI
 extends RefCounted
-## Lokaler Puzzle-Solver (kein LLM nötig):
+## Lokaler Solver (kein LLM nötig) für die Riss-Kiste:
+## Der Riss sitzt auf einer der 6 Flächen (crate.candidate_ids()); der Spieler dreht die Kiste.
 ## best_probe() minimiert per Minimax-Partitionierung die Worst-Case-Restkandidaten
-## der 3D-Riss-Kiste (Sonar-Item / KI-Tipp).
+## (Sonar-Item / KI-Tipp).
 
 static func _level_between(crate: CrackCrate, a: int, b: int) -> int:
 	if a == b:
@@ -18,7 +19,7 @@ static func best_probe(crate: CrackCrate) -> int:
 		return int(cands[0])
 	var best := -1
 	var best_score := 1 << 30
-	for p in crate.all_ids():
+	for p in crate.candidate_ids():
 		if crate.probes.has(p):
 			continue
 		var groups := {}
@@ -36,7 +37,7 @@ static func best_probe(crate: CrackCrate) -> int:
 
 static func consistent_cells(crate: CrackCrate) -> Array:
 	var out: Array = []
-	for c in crate.all_ids():
+	for c in crate.candidate_ids():
 		if crate.probes.has(c):
 			continue
 		var ok := true

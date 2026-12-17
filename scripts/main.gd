@@ -3,7 +3,6 @@ extends Control
 
 const MenuScreen := preload("res://scripts/screens/menu.gd")
 const GameScreen := preload("res://scripts/screens/game.gd")
-const WorkshopScreen := preload("res://scripts/screens/workshop.gd")
 const SettingsScreen := preload("res://scripts/screens/settings.gd")
 
 var _current: Control
@@ -107,8 +106,6 @@ func go(where: String, arg) -> void:
 	match where:
 		"game":
 			scr = GameScreen.new(int(arg if arg != null else GameState.max_unlocked))
-		"workshop":
-			scr = WorkshopScreen.new()
 		"settings":
 			scr = SettingsScreen.new()
 		_:

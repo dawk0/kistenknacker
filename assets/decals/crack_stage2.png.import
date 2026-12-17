@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bj06mo0vgf8td"
-path="res://.godot/imported/adaptive_background.svg-0bd0fd9ca87bbf33b50f6ab2a6d3f703.ctex"
+uid="uid://cid2c06iq0map"
+path="res://.godot/imported/crack_stage2.png-fee162583c27c37bc69e8f1d97a057ab.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/adaptive_background.svg"
-dest_files=["res://.godot/imported/adaptive_background.svg-0bd0fd9ca87bbf33b50f6ab2a6d3f703.ctex"]
+source_file="res://assets/decals/crack_stage2.png"
+dest_files=["res://.godot/imported/crack_stage2.png-fee162583c27c37bc69e8f1d97a057ab.ctex"]
 
 [params]
 
@@ -41,6 +41,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

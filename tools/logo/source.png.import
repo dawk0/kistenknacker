@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c8xnxk1jrpork"
-path="res://.godot/imported/logo_wordmark.svg-ae2e7e65293d69cc55b06addfd2d1b80.ctex"
+uid="uid://vu08bqeytjja"
+path="res://.godot/imported/source.png-eb0243b57007e4090c7d1ead49b1f9e8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/logo_wordmark.svg"
-dest_files=["res://.godot/imported/logo_wordmark.svg-ae2e7e65293d69cc55b06addfd2d1b80.ctex"]
+source_file="res://tools/logo/source.png"
+dest_files=["res://.godot/imported/source.png-eb0243b57007e4090c7d1ead49b1f9e8.ctex"]
 
 [params]
 
@@ -41,6 +41,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

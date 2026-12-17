@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ck3joxaneuq1o"
-path="res://.godot/imported/logo_wordmark.png-024374a5fd564732d0538aa94c6018cc.ctex"
+uid="uid://cue1drqfw237s"
+path="res://.godot/imported/crack_stage1.png-08a19d3fd05652d2949c849fcebeb0ab.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/logo_wordmark.png"
-dest_files=["res://.godot/imported/logo_wordmark.png-024374a5fd564732d0538aa94c6018cc.ctex"]
+source_file="res://assets/decals/crack_stage1.png"
+dest_files=["res://.godot/imported/crack_stage1.png-08a19d3fd05652d2949c849fcebeb0ab.ctex"]
 
 [params]
 
