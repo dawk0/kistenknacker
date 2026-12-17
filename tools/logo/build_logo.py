@@ -23,7 +23,7 @@ from fontTools.ttLib import TTFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FONT = os.path.join(ROOT, "assets", "fonts", "TitanOne-Regular.ttf")
 
-INK = "#160522"
+INK = "#3a0a5e"
 PINK = "#ff2e8a"
 HOTPINK = "#ff4fb0"
 CYAN = "#35f2ff"
@@ -118,11 +118,11 @@ def rays(cx: float, cy: float, n: int, radius: float, col_a: str, col_b: str, op
     return "\n".join(out)
 
 
-def scanlines(x: float, y: float, w: float, h: float, step: float = 8.0, op: float = 0.11) -> str:
+def scanlines(x: float, y: float, w: float, h: float, step: float = 8.0, op: float = 0.16) -> str:
     out = []
     yy = y + 3.0
     while yy < y + h:
-        out.append(f'<rect x="{x:.1f}" y="{yy:.1f}" width="{w:.1f}" height="3" fill="#05010a" opacity="{op}"/>')
+        out.append(f'<rect x="{x:.1f}" y="{yy:.1f}" width="{w:.1f}" height="3" fill="#ffffff" opacity="{op}"/>')
         yy += step
     return "\n".join(out)
 
@@ -185,8 +185,8 @@ def crate(cx: float, cy: float, scale: float, rot: float, with_burst: bool = Tru
 
 
 DEFS = f"""<defs>
-  <linearGradient id="gPlate" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#2a0b4d"/><stop offset="0.55" stop-color="#180632"/><stop offset="1" stop-color="#0d0218"/>
+  <linearGradient id="gPlate" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ff3f9e"/><stop offset="0.5" stop-color="#9b55ff"/><stop offset="1" stop-color="#2fe0ff"/>
   </linearGradient>
   <linearGradient id="gFaceW" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#ffe9ff"/><stop offset="1" stop-color="#ffbfe8"/>
@@ -195,7 +195,7 @@ DEFS = f"""<defs>
     <stop offset="0" stop-color="#fffbd1"/><stop offset="0.5" stop-color="{YELLOW}"/><stop offset="1" stop-color="{ORANGE}"/>
   </linearGradient>
   <linearGradient id="gSun" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#fff07a"/><stop offset="0.55" stop-color="{YELLOW}"/><stop offset="1" stop-color="{PINK}"/>
+    <stop offset="0" stop-color="#fff7a8"/><stop offset="0.55" stop-color="#ffd84a"/><stop offset="1" stop-color="#ff8a2e"/>
   </linearGradient>
   <linearGradient id="gBox" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#ff8cc4"/><stop offset="0.5" stop-color="#ff4fa0"/><stop offset="1" stop-color="#e81f7e"/>
@@ -210,23 +210,24 @@ DEFS = f"""<defs>
 
 
 def wordmark_layers(d: str, tx: float, ty: float, w: float, h: float, kind: str) -> str:
-    """Hotline/VHS-Schichtung: Glow, Cyan/Pink-Ghosts, Extrusion, Face."""
+    """Heller Hotline/VHS-Sticker: weisser Halo, Cyan/Gelb-Ghosts, magenta Extrusion, Face."""
     out = []
     face_grad = "url(#gFaceW)" if kind == "top" else "url(#gFaceY)"
-    ext_col = "#7a1157" if kind == "top" else "#9c1c4a"
-    # 1) Neon-Glow (weiche breite Strokes, ohne Filter)
-    out.append(P(d, tx, ty, "none", PINK, 96, 0.14))
-    out.append(P(d, tx, ty, "none", CYAN, 58, 0.14))
+    ext_col = "#c2167a" if kind == "top" else "#d81b76"
+    ghost_r = YELLOW if kind == "top" else "#ff3f9e"
+    # 1) Sticker-Halo (weiss + cyan, ohne Filter)
+    out.append(P(d, tx, ty, "none", "#ffffff", 110, 0.38))
+    out.append(P(d, tx, ty, "none", CYAN, 66, 0.22))
     # 2) Chromatic Ghosts
-    out.append(P(d, tx - 17, ty + 2, CYAN, INK, 24, 0.96))
-    out.append(P(d, tx + 17, ty - 2, PINK, INK, 24, 0.96))
-    # 3) Extrusion (blockiger 3D-Versatz nach unten)
+    out.append(P(d, tx - 17, ty + 2, CYAN, INK, 24, 1.0))
+    out.append(P(d, tx + 17, ty - 2, ghost_r, INK, 24, 1.0))
+    # 3) Extrusion (blockiger 3D-Versatz nach unten, knalliges Magenta)
     for dy in (10, 19, 28, 37):
         out.append(P(d, tx, ty + dy, ext_col, INK, 24, 1.0))
     # 4) Face
     out.append(P(d, tx, ty, face_grad, INK, 24, 1.0))
-    # duenne Glanzkante oben (nur Kontur-Linie in weiss, leicht transparent)
-    out.append(P(d, tx, ty - 3, "none", "#ffffff", 5, 0.35))
+    # duenne Glanzkante oben
+    out.append(P(d, tx, ty - 3, "none", "#ffffff", 6, 0.55))
     return "\n".join(out)
 
 
@@ -237,10 +238,8 @@ def build_wordmark() -> str:
     body.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" rx="50" fill="url(#gPlate)"/>')
     body.append(f'<g clip-path="url(#plateClip)">')
     # Sonnenstrahlen + Retro-Sonne
-    body.append(rays(600, 360, 22, 900, PINK, CYAN, 0.13))
-    body.append(f'<circle cx="600" cy="360" r="166" fill="url(#gSun)" stroke="{INK}" stroke-width="10"/>')
-    for i, yy in enumerate((372, 396, 420, 444, 468, 492)):
-        body.append(f'<rect x="420" y="{yy}" width="360" height="{12 + i}" rx="6" fill="#140428"/>')
+    body.append(rays(600, 360, 22, 900, "#ffffff", YELLOW, 0.22))
+    body.append(f'<circle cx="600" cy="360" r="166" fill="url(#gSun)" stroke="#ffffff" stroke-width="10"/>')
     # Wörter
     kd, ktx, kty, kw, kh = text_path("KISTEN", 222, 600, 204, slant=0.17, tracking=0.0, target_width=1000)
     nd, ntx, nty, nw, nh = text_path("KNACKER", 186, 600, 506, slant=0.17, tracking=0.0, target_width=1024)
@@ -266,26 +265,26 @@ def build_wordmark() -> str:
         body.append(confetti(x, y, sz, col, rot, circ))
     # VHS-OSD: PLAY ▶ / SP
     pd, ptx, pty, pw, ph = text_path("PLAY", 34, 64, 78, slant=0.12, anchor="left")
-    body.append(P(pd, ptx, pty, CYAN, None, 0, 0.95))
+    body.append(P(pd, ptx, pty, "#ffffff", INK, 8, 1.0))
     tri_x = 64 + pw + 16
-    body.append(f'<polygon points="{tri_x:.1f},59 {tri_x + 28:.1f},78 {tri_x:.1f},97" fill="{CYAN}" opacity="0.95"/>')
+    body.append(f'<polygon points="{tri_x:.1f},59 {tri_x + 28:.1f},78 {tri_x:.1f},97" fill="#ffffff" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>')
     sd, stx, sty, sw_, sh_ = text_path("SP", 34, 1136, 78, slant=0.12, anchor="right")
-    body.append(P(sd, stx, sty, HOTPINK, None, 0, 0.95))
-    body.append(f'<circle cx="{1136 - sw_ - 30:.1f}" cy="78" r="8" fill="{HOTPINK}" opacity="0.95"/>')
+    body.append(P(sd, stx, sty, "#ffffff", INK, 8, 1.0))
+    body.append(f'<circle cx="{1136 - sw_ - 30:.1f}" cy="78" r="8" fill="{YELLOW}" stroke="{INK}" stroke-width="4"/>')
     # VHS-Pegelbalken unten
     heights = [14, 24, 34, 18, 28, 40, 22, 16, 32, 20, 36, 26, 14, 30, 38, 22, 18, 34, 24, 16, 28, 36, 20, 12, 26, 18, 30, 22]
-    colors = [CYAN, PINK, YELLOW, HOTPINK]
+    colors = ["#ffffff", YELLOW, "#ff3f9e", CYAN]
     x0 = 600 - (len(heights) * 18) / 2.0
     for i, hh in enumerate(heights):
-        body.append(f'<rect x="{x0 + i * 18:.1f}" y="{644 - hh}" width="12" height="{hh}" rx="3" fill="{colors[i % 4]}" opacity="0.82"/>')
+        body.append(f'<rect x="{x0 + i * 18:.1f}" y="{644 - hh}" width="12" height="{hh}" rx="3" fill="{colors[i % 4]}" stroke="{INK}" stroke-width="3" opacity="0.95"/>')
     # Scanlines über alles
-    body.append(scanlines(34, 34, W - 68, H - 68, 8.0, 0.11))
-    # Vignette-Rahmen Linien
-    body.append(f'<rect x="34" y="34" width="{W - 68}" height="{H - 68}" rx="40" fill="none" stroke="{CYAN}" stroke-width="4" opacity="0.7"/>')
+    body.append(scanlines(34, 34, W - 68, H - 68, 8.0, 0.16))
+    # innerer Candy-Rahmen
+    body.append(f'<rect x="34" y="34" width="{W - 68}" height="{H - 68}" rx="40" fill="none" stroke="#ffffff" stroke-width="5" opacity="0.9"/>')
     body.append('</g>')
-    # Neon-Rahmen der Karte (ausserhalb Clip)
-    body.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" rx="50" fill="none" stroke="{PINK}" stroke-width="10"/>')
-    body.append(f'<rect x="27" y="27" width="{W - 54}" height="{H - 54}" rx="43" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.35"/>')
+    # weisser Sticker-Rahmen + gelbe Kontur
+    body.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" rx="50" fill="none" stroke="#ffffff" stroke-width="12"/>')
+    body.append(f'<rect x="9" y="9" width="{W - 18}" height="{H - 18}" rx="58" fill="none" stroke="{YELLOW}" stroke-width="5" opacity="0.95"/>')
     clip = f'<clipPath id="plateClip"><rect x="34" y="34" width="{W - 68}" height="{H - 68}" rx="40"/></clipPath>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
             f'{DEFS}\n{clip}\n' + "\n".join(body) + "\n</svg>\n")
@@ -296,10 +295,8 @@ def build_icon() -> str:
     body = []
     body.append(f'<rect x="6" y="6" width="{W - 12}" height="{H - 12}" rx="96" fill="url(#gPlate)"/>')
     body.append('<g clip-path="url(#iconClip)">')
-    body.append(rays(256, 262, 20, 520, PINK, CYAN, 0.16))
-    body.append(f'<circle cx="256" cy="262" r="164" fill="url(#gSun)" stroke="{INK}" stroke-width="10"/>')
-    for i, yy in enumerate((286, 308, 330, 352, 374, 396)):
-        body.append(f'<rect x="120" y="{yy}" width="272" height="{10 + i}" rx="5" fill="#140428"/>')
+    body.append(rays(256, 262, 20, 520, "#ffffff", YELLOW, 0.22))
+    body.append(f'<circle cx="256" cy="262" r="164" fill="url(#gSun)" stroke="#ffffff" stroke-width="10"/>')
     body.append(crate(256, 268, 1.32, -8.0, with_burst=True, burst_scale=1.0, shards=True))
     conf = [
         (96, 150, 9, CYAN, 22, False), (422, 172, 9, YELLOW, -20, False),
@@ -309,10 +306,10 @@ def build_icon() -> str:
     ]
     for x, y, sz, col, rot, circ in conf:
         body.append(confetti(x, y, sz, col, rot, circ))
-    body.append(scanlines(10, 10, W - 20, H - 20, 9.0, 0.11))
+    body.append(scanlines(10, 10, W - 20, H - 20, 9.0, 0.16))
     body.append('</g>')
-    body.append(f'<rect x="6" y="6" width="{W - 12}" height="{H - 12}" rx="96" fill="none" stroke="{PINK}" stroke-width="12"/>')
-    body.append(f'<rect x="20" y="20" width="{W - 40}" height="{H - 40}" rx="82" fill="none" stroke="{CYAN}" stroke-width="4" opacity="0.8"/>')
+    body.append(f'<rect x="6" y="6" width="{W - 12}" height="{H - 12}" rx="96" fill="none" stroke="#ffffff" stroke-width="12"/>')
+    body.append(f'<rect x="-6" y="-6" width="{W + 12}" height="{H + 12}" rx="106" fill="none" stroke="{YELLOW}" stroke-width="5" opacity="0.95"/>')
     clip = f'<clipPath id="iconClip"><rect x="18" y="18" width="{W - 36}" height="{H - 36}" rx="84"/></clipPath>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
             f'{DEFS}\n{clip}\n' + "\n".join(body) + "\n</svg>\n")
@@ -338,11 +335,9 @@ def build_adaptive_background() -> str:
     body = []
     body.append(f'<rect x="0" y="0" width="{W}" height="{H}" fill="url(#gPlate)"/>')
     body.append('<g clip-path="url(#abClip)">')
-    body.append(rays(216, 218, 20, 520, PINK, CYAN, 0.15))
-    body.append(f'<circle cx="216" cy="218" r="150" fill="url(#gSun)" opacity="0.9"/>')
-    for i, yy in enumerate((238, 258, 278, 298, 318, 338)):
-        body.append(f'<rect x="90" y="{yy}" width="252" height="{9 + i}" rx="5" fill="#140428"/>')
-    body.append(scanlines(0, 0, W, H, 8.0, 0.12))
+    body.append(rays(216, 218, 20, 520, "#ffffff", YELLOW, 0.22))
+    body.append(f'<circle cx="216" cy="218" r="150" fill="url(#gSun)" opacity="0.95"/>')
+    body.append(scanlines(0, 0, W, H, 8.0, 0.16))
     body.append('</g>')
     clip = f'<clipPath id="abClip"><rect x="0" y="0" width="{W}" height="{H}"/></clipPath>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
