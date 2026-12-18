@@ -1,45 +1,80 @@
 class_name LevelGenerator
 extends RefCounted
-## Deterministische Kisten-Generierung + Sternchen-/Belohnungs-Mathe.
-## Jede "Kiste N" wird nur aus ihrer Nummer erzeugt (Seed = f(N)) — endlos, replizierbar.
-## Clicker-Progression: mehr benötigte Treffer auf die Riss-Zelle, Zeitlimit skaliert mit.
+## Deterministische Kisten-Generierung + Ökonomie-Helfer (Clicker, Version A').
+## Kiste 1 bricht in 3 Taps; alle 5 Kisten ein Tier-Bump (HP wächst überlinear).
+## Spezialkisten: alle 6 fragile (halbe HP), alle 7 golden (3× Bruch-Bonus),
+## alle 11 TNT (2× Bruch-Bonus + Kettenexplosion). Kein Timer, keine Sterne.
 
-const HIT_EVERY := 12          # alle 12 Kisten +1 benötigter Treffer
-const MAX_HITS := 10
+const TIER_LEN := 5
+const HP_BASE := 3.0
+const HP_GROWTH := 1.36
+const BREAK_BONUS_BASE := 5
+const BREAK_BONUS_PER_TIER := 3
+const FRAGILE_HP_FACTOR := 0.5
+const GOLDEN_BREAK_MULT := 3.0
+const TNT_BREAK_MULT := 2.0
+const CRIT_MULT := 3.0
+const AUTO_COIN_MULT := 0.5
 
-static func hits_for_level(level: int) -> int:
-	## Kiste 1–12: 1 Treffer (crackt sofort), 13–24: 2, 25–36: 3, ... max 10.
-	return clampi(1 + int(float(maxi(0, level - 1)) / float(HIT_EVERY)), 1, MAX_HITS)
+static func tier_for(level: int) -> int:
+	## 0-basierter Tier: Kiste 1–5 = Tier 0, 6–10 = Tier 1, ...
+	return int(float(maxi(1, level) - 1) / float(TIER_LEN))
+
+static func crate_type_for(level: int) -> String:
+	if level % 11 == 0:
+		return "tnt"
+	if level % 7 == 0:
+		return "golden"
+	if level % 6 == 0:
+		return "fragile"
+	return "normal"
+
+static func base_hp_for(level: int) -> int:
+	return maxi(3, int(round(HP_BASE * pow(HP_GROWTH, float(tier_for(level))))))
 
 static func generate(level: int) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("kistenknacker:%d" % level)
-	var data := {"level": level, "seed": rng.seed, "type": "crack"}
-	## Große Zielzellen am Anfang (2x2 pro Fläche = Viertel der Fläche), später feiner.
-	var n: int = 2 if level < 16 else (3 if level < 48 else 4)
-	var hits := hits_for_level(level)
-	data["hits"] = hits
-	data["limit"] = maxf(14.0, 38.0 - level * 0.5) + float(hits - 1) * 4.5
-	var face: int = rng.randi_range(0, 5)
-	data["crack"] = {
-		"grid": n,
-		"face": face,
-		"u": rng.randi_range(0, n - 1),
-		"v": rng.randi_range(0, n - 1),
+	level = maxi(1, level)
+	var tier := tier_for(level)
+	var ctype := crate_type_for(level)
+	var hp := base_hp_for(level)
+	if ctype == "fragile":
+		hp = maxi(1, int(ceil(float(hp) * FRAGILE_HP_FACTOR)))
+	return {
+		"level": level,
+		"tier": tier,
+		"type": ctype,
+		"hp": hp,
+		"coins_per_hit": 1 + tier,
+		"break_bonus": BREAK_BONUS_BASE + BREAK_BONUS_PER_TIER * tier,
 	}
-	return data
 
-# --- Sternchen & Belohnung ------------------------------------------------
+static func hit_coins(data: Dictionary, coin_mult: float, momentum_mult: float, crit: bool, auto: bool) -> int:
+	## Splitters fuer einen Treffer: Basis * Coin-Upgrade * Momentum * (3 bei Crit) * (0.5 bei Auto).
+	var base := float(int(data.get("coins_per_hit", 1))) * coin_mult * momentum_mult
+	if crit:
+		base *= CRIT_MULT
+	if auto:
+		base *= AUTO_COIN_MULT
+	return maxi(1, int(round(base)))
 
-static func stars_for(limit: float, time_used: float) -> int:
-	if limit <= 0.0:
-		return 1
-	var ratio := time_used / limit
-	if ratio <= 0.5:
-		return 3
-	if ratio <= 0.8:
-		return 2
-	return 1
+static func break_coins(data: Dictionary, coin_mult: float) -> int:
+	## Bonus beim Zerlegen: Basis * Coin-Upgrade * Spezialkisten-Multiplikator.
+	var base := float(int(data.get("break_bonus", BREAK_BONUS_BASE))) * coin_mult
+	var ctype := str(data.get("type", "normal"))
+	if ctype == "golden":
+		base *= GOLDEN_BREAK_MULT
+	elif ctype == "tnt":
+		base *= TNT_BREAK_MULT
+	return maxi(1, int(round(base)))
 
-static func reward_for(level: int, stars: int) -> int:
-	return int(float(20 + level * 3) * (0.5 + 0.25 * float(stars)))
+static func next_milestone(level: int, autoclicker_unlock: int) -> Dictionary:
+	## Naechster Meilenstein nach `level`: Auto-Hammer, Spezialkiste oder Tier-Bump.
+	for l in range(level + 1, level + 40):
+		if l == autoclicker_unlock:
+			return {"crate": l, "kind": "autoclicker"}
+		var t := crate_type_for(l)
+		if t != "normal":
+			return {"crate": l, "kind": "type", "value": t}
+		if tier_for(l) != tier_for(l - 1):
+			return {"crate": l, "kind": "tier", "value": tier_for(l) + 1}
+	return {}

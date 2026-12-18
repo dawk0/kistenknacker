@@ -1,45 +1,49 @@
 extends Control
-## Clicker-Kisten-Flow: eine Riss-Kiste nach der anderen, kein Level-Menü.
-## Finde den Riss (Tippen gibt heiß/kalt) und klicke auf die Riss-Stelle — je später,
-## desto mehr Treffer (Cracks wachsen) sind nötig, bis die Kiste explodiert.
-## Auto-Clicker (ab Kiste 20 im In-Game-Shop) trifft die Riss-Stelle automatisch.
-## 3-Sterne-Serien -> COMBO -> MADNESS. Shop-Overlay pausiert die Kiste.
+## Clicker-Kisten-Flow (Version A'): Eine Kiste nach der anderen, kein Level-Menü, kein Timer.
+## - Jeder Tap ist ein Hammerschlag (sofort bei Pointer-Down) -> Crack-Decal wächst, Splitters fliegen.
+## - Sichtbarer goldener Glint = 3x Schaden/Crit (nur manuell, nie durch Auto-Hammer).
+## - Momentum-Balken (kontinuierlich, kein harter Reset) -> ab vollem Balken MADNESS (x2 Splitters).
+## - Auto-Hammer ab Kiste 6 im In-Game-Shop; Upgrades: Hammer, Feinere Späne, Idle-Auto-Cracker.
+## - Bei 0 HP explodiert das Modell in Einzelteile -> Bonus, Sammlung, nächste Kiste ploppt automatisch.
+## - Feedback-Budget: jeder Hit klein (Pop/Krümel/leiser Sound), Crit + Explosion groß (Shake/Hitstop/Haptik).
 
 signal nav(where: String, arg)
 signal toast_requested(text: String)
 
 var crate_number: int = 1
 var data: Dictionary = {}
-var limit: float = 30.0
-var time_left: float = 30.0
 var finished: bool = false
 var resolving: bool = false
 var crack: CrackCrate
 var crate3d: Crate3DView
 var coach: LLMCoach
+var momentum: float = 0.0
 
 var _stage: Control
 var _fx: Control
-var _time_bar: ProgressBar
-var _time_label: Label
-var _star_label: Label
+var _crate_bar: ProgressBar
+var _crate_bar_label: Label
+var _mom_bar: ProgressBar
+var _mom_label: Label
+var _bal_label: Label
+var _title_label: Label
+var _next_label: Label
 var _hint_label: Label
-var _combo_label: Label
-var _madness_label: Label
-var _item_buttons := {}
+var _btn_shop: Button
+var _btn_tip: Button
 var _overlay: Control
 var _shop_panel: ShopPanel
 var _shop_open: bool = false
 var _auto_t: float = 0.0
 var _flash: ColorRect
-var _bar_normal: StyleBoxFlat
-var _bar_warn: StyleBoxFlat
-var _bar_danger: StyleBoxFlat
-var _bar_state: int = 0
-var _last_star_preview: int = -1
-var _madness_active: bool = false
-var _chaos_t: float = 0.0
 var _t: float = 0.0
+var _madness_active: bool = false
+var _crate_gain: int = 0
+var _chaos_t: float = 0.0
+var _confetti_tex: ImageTexture
+var _shake_tw: Tween
+var _flash_tw: Tween
+var _hitstop_pending: bool = false
 
 func _init(lvl: int) -> void:
 	crate_number = maxi(1, lvl)
@@ -53,13 +57,16 @@ func _ready() -> void:
 	GameState.splitters_changed.connect(_on_balance_changed)
 	_start_crate(crate_number)
 
+func _exit_tree() -> void:
+	if Engine.time_scale != 1.0:
+		Engine.time_scale = 1.0
+
 # --- Kisten-Flow -----------------------------------------------------------
 
 func _start_crate(lvl: int) -> void:
 	if not is_inside_tree():
 		return
 	crate_number = maxi(1, lvl)
-	# Alte Bühne & FX aufräumen
 	if _stage != null and is_instance_valid(_stage):
 		_stage.visible = false
 		_stage.queue_free()
@@ -72,330 +79,368 @@ func _start_crate(lvl: int) -> void:
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_stage)
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# GUI-Picking ignoriert z_index und nimmt das spaetere Geschwisterkind:
-	# _fx muss nach _stage stehen, damit Overlays (Shop / Fail) Klicks bekommen.
+	# GUI-Picking ignoriert z_index und nimmt das spätere Geschwisterkind:
+	# _fx muss nach _stage stehen, damit Overlays (Shop) Klicks bekommen.
 	move_child(_fx, get_child_count() - 1)
-	# Zustand zurücksetzen
 	crack = null
 	crate3d = null
 	finished = false
 	resolving = false
 	_flash = null
-	_madness_label = null
-	_combo_label = null
-	_bar_state = 0
-	_last_star_preview = -1
-	_item_buttons = {}
+	_flash_tw = null
 	_chaos_t = 0.0
+	_auto_t = 0.0
+	_crate_gain = 0
+	momentum = 0.0
+	_madness_active = false
 	data = LevelGenerator.generate(crate_number)
-	limit = float(data["limit"])
-	time_left = limit
 	crack = CrackCrate.new()
 	crack.setup(data)
-	_madness_active = GameState.combo >= 2
-	var ai := GameState.autoclicker_interval()
-	_auto_t = minf(ai * 0.5, 0.55) if ai > 0.0 and GameState.autoclicker_unlocked(crate_number) else 0.0
 	if coach != null and is_instance_valid(coach):
 		coach.queue_free()
 	coach = LLMCoach.new()
 	add_child(coach)
 	_build_ui()
+	_apply_damage_stats()
+	var interval := GameState.autoclicker_interval()
+	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number):
+		_auto_t = minf(interval * 0.6, 0.7)
 	_start_taunt()
-	# Sanftes Einblenden der neuen Kiste
 	_stage.modulate.a = 0.0
-	create_tween().tween_property(_stage, "modulate:a", 1.0, 0.18)
+	create_tween().tween_property(_stage, "modulate:a", 1.0, 0.14)
 
 func _build_ui() -> void:
-	var v := UIKit.margins(_stage, 26)
-	v.add_theme_constant_override("separation", 10)
-	# Kopfzeile
+	var ctype := str(data.get("type", "normal"))
+	var v := UIKit.margins(_stage, 24)
+	v.add_theme_constant_override("separation", 8)
+	# --- Kopfzeile: MENU | CRATE #N [· TYP] | ◆ Splitter ---
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
+	top.add_theme_constant_override("separation", 8)
 	v.add_child(top)
-	var back := UIKit.button(Loc.t("menu"), 20, UIKit.BTN, 68)
-	back.custom_minimum_size = Vector2(112, 68)
+	var back := UIKit.button(Loc.t("menu"), 18, UIKit.BTN, 62)
+	back.custom_minimum_size = Vector2(108, 62)
 	back.pressed.connect(func() -> void: nav.emit("menu", null))
 	top.add_child(back)
-	_combo_label = UIKit.display_label("", 22, Color("ff2e8a"))
-	_thick_outline(_combo_label, 10)
-	_combo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_combo_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if GameState.combo >= 1:
-		_combo_label.text = Loc.t("crate_combo", [crate_number, GameState.combo])
-	else:
-		_combo_label.text = Loc.t("crate", [crate_number])
-	top.add_child(_combo_label)
-	_star_label = UIKit.display_label("★★★", 28, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-	_star_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_thick_outline(_star_label, 10)
-	top.add_child(_star_label)
-	# Zeitleiste
-	var time_row := HBoxContainer.new()
-	time_row.add_theme_constant_override("separation", 12)
-	v.add_child(time_row)
-	_time_bar = ProgressBar.new()
-	_time_bar.min_value = 0.0
-	_time_bar.max_value = 1.0
-	_time_bar.step = 0.001
-	_time_bar.show_percentage = false
-	_time_bar.custom_minimum_size = Vector2(0, 24)
-	_time_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_time_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_bar_normal = UIKit.stylebox(UIKit.ACCENT, 12, 0)
-	_bar_warn = UIKit.stylebox(Color("ff7a2e"), 12, 0)
-	_bar_danger = UIKit.stylebox(Color("ff2e63"), 12, 0)
-	_time_bar.add_theme_stylebox_override("background", UIKit.stylebox(Color(1, 1, 1, 0.55), 12, 0))
-	_time_bar.add_theme_stylebox_override("fill", _bar_normal)
-	time_row.add_child(_time_bar)
-	_time_label = UIKit.label("%.1f s" % limit, 26, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
-	_time_label.custom_minimum_size = Vector2(108, 0)
-	time_row.add_child(_time_label)
-	if _madness_active:
-		_madness_label = UIKit.display_label("MADNESS x%d!" % GameState.madness_multiplier(), 42, Color("ff2e8a"), HORIZONTAL_ALIGNMENT_CENTER)
-		_madness_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_thick_outline(_madness_label, 14)
-		v.add_child(_madness_label)
-	# Kiste (feste 3D-Ansicht, kein Rotieren)
+	_title_label = UIKit.display_label(_title_text(), 24, _title_color(), HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(_title_label, 9)
+	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_title_label)
+	_bal_label = UIKit.display_label(Loc.t("splitters_num", [GameState.splitters]), 26, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_thick_outline(_bal_label, 9)
+	_bal_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_bal_label.custom_minimum_size = Vector2(118, 0)
+	top.add_child(_bal_label)
+	# --- Kisten-HP-Leiste (füllt sich mit Schaden) ---
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 10)
+	v.add_child(hp_row)
+	var hp_lbl := UIKit.label(Loc.t("crack_label"), 20, UIKit.TEXT)
+	hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hp_row.add_child(hp_lbl)
+	_crate_bar = ProgressBar.new()
+	_crate_bar.min_value = 0.0
+	_crate_bar.max_value = 1.0
+	_crate_bar.step = 0.001
+	_crate_bar.show_percentage = false
+	_crate_bar.custom_minimum_size = Vector2(0, 26)
+	_crate_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_crate_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill_col := UIKit.ACCENT
+	if ctype == "golden":
+		fill_col = Color("ffb300")
+	elif ctype == "fragile":
+		fill_col = Color("0aa5d8")
+	elif ctype == "tnt":
+		fill_col = Color("ff5a3c")
+	_crate_bar.add_theme_stylebox_override("background", UIKit.stylebox(Color(1, 1, 1, 0.65), 13, 0))
+	_crate_bar.add_theme_stylebox_override("fill", UIKit.stylebox(fill_col, 13, 0))
+	hp_row.add_child(_crate_bar)
+	_crate_bar_label = UIKit.label("", 22, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+	_crate_bar_label.custom_minimum_size = Vector2(88, 0)
+	_crate_bar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hp_row.add_child(_crate_bar_label)
+	# --- Momentum-/Madness-Leiste ---
+	var mom_row := HBoxContainer.new()
+	mom_row.add_theme_constant_override("separation", 10)
+	v.add_child(mom_row)
+	var mom_lbl := UIKit.label(Loc.t("momentum"), 18, UIKit.TEXT)
+	mom_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mom_row.add_child(mom_lbl)
+	_mom_bar = ProgressBar.new()
+	_mom_bar.min_value = 0.0
+	_mom_bar.max_value = 1.0
+	_mom_bar.step = 0.001
+	_mom_bar.show_percentage = false
+	_mom_bar.custom_minimum_size = Vector2(0, 16)
+	_mom_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mom_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mom_bar.add_theme_stylebox_override("background", UIKit.stylebox(Color(1, 1, 1, 0.55), 8, 0))
+	_mom_bar.add_theme_stylebox_override("fill", UIKit.stylebox(Color("ff4f9a"), 8, 0))
+	mom_row.add_child(_mom_bar)
+	_mom_label = UIKit.display_label(Loc.t("mult_fmt", [1.0]), 22, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+	_thick_outline(_mom_label, 8)
+	_mom_label.custom_minimum_size = Vector2(104, 0)
+	_mom_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mom_row.add_child(_mom_label)
+	# --- 3D-Kiste (zentral, groß, lesbar) ---
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(center)
 	crate3d = Crate3DView.new(crack)
-	crate3d.set_palette_index(crate_number)
-	crate3d.set_madness(_madness_active)
-	crate3d.cell_probed.connect(_on_cell_probed)
-	crate3d.crack_hit.connect(_on_crack_hit)
-	crate3d.crack_found.connect(_on_solved)
+	crate3d.set_palette_index(crate_number, ctype)
+	crate3d.struck.connect(_on_struck)
+	crate3d.glint_appeared.connect(_on_glint_appeared)
 	center.add_child(crate3d)
-	# Hinweiszeile
-	_hint_label = UIKit.label("", 23, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	# --- Hinweiszeile ---
+	_hint_label = UIKit.label(Loc.t("tap_hint") if crate_number <= 2 else Loc.t("crate_hint"), 21, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_label.custom_minimum_size = Vector2(0, 62)
+	_hint_label.custom_minimum_size = Vector2(0, 52)
 	v.add_child(_hint_label)
-	# Items + Shop
-	var items_row := HBoxContainer.new()
-	items_row.add_theme_constant_override("separation", 8)
-	v.add_child(items_row)
-	for key in ["sonar", "frost", "tip", "shop"]:
-		var b := UIKit.button("", 18, UIKit.BTN_ACCENT if key == "shop" else UIKit.BTN, 78)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(_on_item_pressed.bind(key))
-		items_row.add_child(b)
-		_item_buttons[key] = b
+	# --- Nächster Meilenstein (Horizont) ---
+	_next_label = UIKit.display_label(_next_milestone_text(), 19, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(_next_label, 7)
+	v.add_child(_next_label)
+	# --- Bottom: SHOP + AI TIP ---
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	v.add_child(buttons)
+	_btn_shop = UIKit.button(Loc.t("shop"), 26, UIKit.BTN_ACCENT, 86)
+	_btn_shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_shop.pressed.connect(_on_shop_pressed)
+	buttons.add_child(_btn_shop)
+	_btn_tip = UIKit.button(Loc.t("ai_tip"), 20, UIKit.BTN, 86)
+	_btn_tip.custom_minimum_size = Vector2(156, 86)
+	_btn_tip.pressed.connect(_on_tip_pressed)
+	buttons.add_child(_btn_tip)
+	# --- Flash-Layer (hinter der UI) ---
 	_flash = ColorRect.new()
 	_flash.color = Color(1, 1, 1, 0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(_flash)
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_refresh_items()
-	_refresh_time()
+	_stage.move_child(_flash, 0)
+	# Initialwerte
+	_crate_bar.value = 0.0
+	_crate_bar_label.text = Loc.t("hp_fmt", [crack.hp]) if crack != null else ""
+	_mom_bar.value = 0.0
+	_refresh_buttons()
 
-func _on_balance_changed(_total: int) -> void:
-	if _item_buttons.has("shop"):
-		_refresh_items()
+func _title_text() -> String:
+	var t := str(data.get("type", "normal"))
+	if t == "normal":
+		return Loc.t("crate", [crate_number])
+	return Loc.t("crate_typed_fmt", [crate_number, Loc.t("type_" + t)])
 
-# --- Frame -----------------------------------------------------------------
+func _title_color() -> Color:
+	match str(data.get("type", "normal")):
+		"golden":
+			return Color("ffb300")
+		"fragile":
+			return Color("1bb7ea")
+		"tnt":
+			return Color("ff3b30")
+	return Color("ff2e8a")
 
-func _process(delta: float) -> void:
-	_t += delta
-	if _madness_label != null and is_instance_valid(_madness_label) and _madness_active and not finished:
-		_madness_label.add_theme_color_override("font_color", Color.from_hsv(fmod(_t * 0.45, 1.0), 0.85, 1.0))
-	if data.is_empty() or finished or resolving or _shop_open:
-		return
-	if _madness_active:
-		_chaos_t -= delta
-		if _chaos_t <= 0.0:
-			_chaos_t = 0.5
-			_spawn_confetti(Vector2(randf_range(90.0, 630.0), randf_range(220.0, 1080.0)), 20, 520.0)
-			if _flash != null and is_instance_valid(_flash):
-				_flash.color = Color.from_hsv(fmod(_t * 0.45 + 0.5, 1.0), 0.7, 1.0, 0.10)
-				var tw := create_tween()
-				tw.tween_property(_flash, "color:a", 0.0, 0.25)
-	# Auto-Clicker: trifft automatisch die Riss-Zelle
-	var interval := GameState.autoclicker_interval()
-	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
-		_auto_t -= delta
-		if _auto_t <= 0.0:
-			_auto_t = interval
-			crate3d.auto_hit()
-			if finished or resolving:
-				return
-	time_left -= delta
-	_refresh_time()
-	if time_left <= 0.0:
-		_on_timeout()
+func _apply_damage_stats() -> void:
+	if crate3d != null and is_instance_valid(crate3d):
+		crate3d.manual_damage = GameState.damage_per_hit()
+		crate3d.auto_damage = GameState.damage_per_hit()
+
+func _next_milestone_text() -> String:
+	var ms := LevelGenerator.next_milestone(crate_number, GameState.AUTOCLICKER_UNLOCK_LEVEL)
+	if ms.is_empty():
+		return ""
+	var crate_i := int(ms["crate"])
+	var in_n := maxi(1, crate_i - crate_number)
+	match str(ms["kind"]):
+		"autoclicker":
+			return Loc.t("next_autoclicker_fmt", [in_n])
+		"tier":
+			return Loc.t("next_tier_fmt", [int(ms["value"]), in_n])
+		"type":
+			return Loc.t("next_type_fmt", [Loc.t("type_" + str(ms["value"])), in_n])
+	return ""
 
 func _start_taunt() -> void:
-	_hint_label.text = Loc.t("taunt_crack")
 	if not bool(GameState.settings.get("llm", false)):
 		return
+	if coach == null:
+		return
 	coach.taunt(data, func(text: String) -> void:
-		if not finished and _hint_label != null and is_instance_valid(_hint_label):
+		if not finished and not resolving and _hint_label != null and is_instance_valid(_hint_label):
 			_hint_label.text = "\"%s\"" % text)
 
 func _thick_outline(l: Label, size: int = 12, color: Color = UIKit.INK) -> void:
 	l.add_theme_color_override("font_outline_color", color)
 	l.add_theme_constant_override("outline_size", size)
 
-func _used_time() -> float:
-	return clampf(limit - time_left, 0.0, limit)
+func _reduce_motion() -> bool:
+	return bool(GameState.settings.get("reduce_motion", false))
 
-func _refresh_time() -> void:
-	var ratio := clampf(time_left / limit, 0.0, 1.0)
-	_time_bar.value = ratio
-	_time_label.text = "%.1f s" % maxf(0.0, time_left)
-	var preview := LevelGenerator.stars_for(limit, _used_time())
-	if preview != _last_star_preview:
-		_last_star_preview = preview
-		_star_label.text = "★".repeat(preview) + "☆".repeat(3 - preview)
-		_star_label.add_theme_color_override("font_color", UIKit.GOLD if preview == 3 else UIKit.TEXT)
-	var state := 0
-	if ratio <= 0.2:
-		state = 2
-	elif ratio <= 0.45:
-		state = 1
-	if state != _bar_state and _bar_normal != null:
-		_bar_state = state
-		_time_bar.add_theme_stylebox_override("fill", _bar_normal if state == 0 else (_bar_warn if state == 1 else _bar_danger))
+func _crate_screen_pos() -> Vector2:
+	if crate3d != null and is_instance_valid(crate3d) and _fx != null and is_instance_valid(_fx):
+		return crate3d.get_global_rect().get_center() - _fx.get_global_rect().position
+	return size * 0.5 if size.x > 0.0 else Vector2(360, 560)
 
-func _refresh_items() -> void:
-	for key in _item_buttons:
-		var b: Button = _item_buttons[key]
-		match key:
-			"sonar":
-				b.text = Loc.t("sonar", [int(GameState.items.get("sonar", 0))])
-				b.disabled = finished or int(GameState.items.get("sonar", 0)) <= 0
-			"frost":
-				b.text = Loc.t("frost", [int(GameState.items.get("frost", 0))])
-				b.disabled = finished or int(GameState.items.get("frost", 0)) <= 0
-			"tip":
-				b.text = Loc.t("ai_tip")
-				b.disabled = finished
-			"shop":
-				b.text = Loc.t("shop_btn", [GameState.splitters])
-				b.disabled = resolving
+# --- Frame -----------------------------------------------------------------
 
-# --- Kisten-Events ---------------------------------------------------------
-
-func _on_cell_probed(cell: int) -> void:
-	if finished or crack == null:
+func _process(delta: float) -> void:
+	_t += delta
+	_apply_damage_stats()
+	if data.is_empty() or finished or resolving or _shop_open:
 		return
-	var level: int = int(crack.probes.get(cell, 1))
-	var pitch: float = {1: 1.55, 2: 1.25, 3: 1.0, 4: 0.8}.get(level, 1.0)
-	GameState.play_sfx("tap", pitch, -3.0)
-	if _flash == null or not is_instance_valid(_flash):
-		return
-	var c := CrackCrate.color_for(level)
-	_flash.color = Color(c.r, c.g, c.b, 0.26)
-	var tw := create_tween()
-	tw.tween_property(_flash, "color:a", 0.0, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# Auto-Hammer: trifft automatisch, nie Crit, halbe Splitters
+	var interval := GameState.autoclicker_interval()
+	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
+		_auto_t -= delta
+		if _auto_t <= 0.0:
+			_auto_t = interval
+			crate3d.auto_hit()
+			if finished or resolving or _shop_open:
+				return
+	# Momentum klingt langsam ab (kein harter Reset)
+	if momentum > 0.0:
+		momentum = maxf(0.0, momentum - GameState.MOMENTUM_DECAY * delta)
+		_update_momentum_ui()
+	# Madness: dezente Dauer-Konfetti-Wolke
+	if _madness_active and not _reduce_motion():
+		_chaos_t -= delta
+		if _chaos_t <= 0.0:
+			_chaos_t = 0.7
+			_spawn_confetti(_crate_screen_pos() + Vector2(randf_range(-160.0, 160.0), randf_range(-140.0, 140.0)), 7, 380.0)
 
-func _on_crack_hit(info: Dictionary) -> void:
-	if crack == null:
+func _on_balance_changed(total: int) -> void:
+	if _bal_label != null and is_instance_valid(_bal_label):
+		_bal_label.text = Loc.t("splitters_num", [total])
+
+func _refresh_buttons() -> void:
+	var dis := finished or resolving
+	if _btn_shop != null and is_instance_valid(_btn_shop):
+		_btn_shop.disabled = dis
+	if _btn_tip != null and is_instance_valid(_btn_tip):
+		_btn_tip.disabled = dis
+
+# --- Treffer-Feedback ------------------------------------------------------
+
+func _on_glint_appeared() -> void:
+	GameState.play_sfx("tap", 1.6, -8.0)
+	if not finished and not resolving and _hint_label != null and is_instance_valid(_hint_label) and crate_number <= 5:
+		_hint_label.text = Loc.t("glint_hint")
+
+func _on_struck(info: Dictionary) -> void:
+	if crack == null or finished:
 		return
-	var hits_done: int = int(info.get("hits_done", 1))
-	var hits_needed: int = int(info.get("hits_needed", 1))
 	var is_auto: bool = bool(info.get("auto", false))
+	var crit: bool = bool(info.get("crit", false))
 	var broken: bool = bool(info.get("broken", false))
-	# Saftiger Impact-Sound pro Hit hoeher; Auto-Clicker etwas leiser
-	var pitch := 0.95 + 0.07 * float(hits_done - 1) + (0.04 if is_auto else 0.0)
-	GameState.play_sfx("crack_hit", pitch, -4.0 if is_auto else 0.0)
-	# Ganzes Ding wackelt (Screen + Kiste im View)
-	_shake(11.0 + 4.0 * float(hits_done))
-	if _flash != null and is_instance_valid(_flash):
-		_flash.color = Color(1.0, 0.86, 0.35, 0.20 if is_auto else 0.34)
-		var tw := create_tween()
-		tw.tween_property(_flash, "color:a", 0.0, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	if not broken:
-		var cp := size * 0.5 if size.x > 0.0 else Vector2(360, 560)
-		_spawn_confetti(Vector2(cp.x, cp.y * 0.82), 18 + hits_done * 7, 640.0)
-		if _hint_label != null and is_instance_valid(_hint_label):
-			if is_auto:
-				_hint_label.text = Loc.t("auto_click") if hits_needed <= 1 else Loc.t("auto_click_fmt", [hits_done, hits_needed])
-			else:
-				_hint_label.text = Loc.t("crack_hit_fmt", [hits_done, hits_needed]) if hits_needed > 1 else Loc.t("hint_0")
+	var progress: float = float(info.get("progress", 0.0))
+	# Momentum steigt bei manuellen Hits (Auto nur wenig), Crit gibt Bonus
+	var gain: float = GameState.MOMENTUM_AUTO_GAIN if is_auto else GameState.MOMENTUM_MANUAL_GAIN
+	if crit:
+		gain += GameState.MOMENTUM_CRIT_BONUS
+	momentum = clampf(momentum + gain, 0.0, GameState.MOMENTUM_MAX)
+	var mult: float = GameState.momentum_multiplier(momentum)
+	var coins: int = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, crit, is_auto)
+	_crate_gain += coins
+	GameState.add_splitters(coins)
+	# Sound: Pitch-Leiter je Momentum + leichte Zufallsvariation (kein identischer Klick-Sound)
+	var pitch: float = 0.9 + 0.08 * momentum + randf_range(-0.03, 0.03)
+	if crit:
+		GameState.play_sfx("crack_hit", maxf(1.25, pitch + 0.35), -1.0)
+		GameState.play_sfx("powerup", 1.25, -6.0)
+	else:
+		GameState.play_sfx("crack_hit", pitch * (0.85 if is_auto else 1.0), -7.0 if is_auto else -3.0)
+	_spawn_coin_float(coins, crit, is_auto)
+	_update_crate_bar(progress)
+	_update_momentum_ui()
+	if not broken and _hint_label != null and is_instance_valid(_hint_label):
+		if crit:
+			_hint_label.text = Loc.t("crit_gain_fmt", [coins])
+		elif is_auto:
+			_hint_label.text = Loc.t("auto_gain_fmt", [coins])
+		else:
+			_hint_label.text = Loc.t("hit_gain_fmt", [coins])
+	# Feedback-Budget: Routine = winzig; Crit = mittel; Explosion = groß
+	if crit:
+		_flash_color(Color(1.0, 0.85, 0.3), 0.22, 0.22)
+		_shake(7.0, 0.18)
+		_hitstop(0.035)
+		_vibrate(18)
+		_spawn_confetti(_crate_screen_pos(), 26, 720.0)
+	elif not broken:
+		_flash_color(Color(1.0, 1.0, 1.0), 0.05, 0.10)
+		_shake(1.8, 0.06)
+		_spawn_confetti(_crate_screen_pos() + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0)), 5, 380.0)
+	if broken:
+		_on_crate_broken()
 
-func _on_item_pressed(key: String) -> void:
-	if finished or resolving or _shop_open:
+func _update_crate_bar(progress: float) -> void:
+	if _crate_bar != null and is_instance_valid(_crate_bar):
+		_crate_bar.value = clampf(progress, 0.0, 1.0)
+	if _crate_bar_label != null and is_instance_valid(_crate_bar_label) and crack != null:
+		_crate_bar_label.text = Loc.t("hp_fmt", [maxi(0, crack.hp)])
+
+func _update_momentum_ui() -> void:
+	if _mom_bar == null or not is_instance_valid(_mom_bar):
 		return
-	match key:
-		"sonar":
-			if crack == null or not GameState.use_item("sonar"):
-				return
-			var cell: int = HintAI.best_probe(crack)
-			crate3d.show_sonar(cell)
-			GameState.play_sfx("powerup", 1.0, -5.0)
-			_hint_label.text = Loc.t("sonar_hint")
-		"frost":
-			if not GameState.use_item("frost"):
-				return
-			time_left += 20.0
-			GameState.play_sfx("powerup", 1.0, -5.0)
-			_hint_label.text = Loc.t("frost_hint")
-			_refresh_time()
-		"tip":
-			_hint_label.text = Loc.t("tip_loading")
-			coach.hint(data, func(text: String) -> void:
-				if not finished and _hint_label != null and is_instance_valid(_hint_label):
-					_hint_label.text = Loc.t("tip_fmt", [text]))
-		"shop":
-			_open_shop()
-	_refresh_items()
+	_mom_bar.value = clampf(momentum / GameState.MOMENTUM_MAX, 0.0, 1.0)
+	var want := false
+	if _madness_active:
+		want = momentum >= GameState.MOMENTUM_MAX - 0.8
+	else:
+		want = momentum >= GameState.MOMENTUM_MAX - 0.05
+	if want != _madness_active:
+		_madness_active = want
+		if crate3d != null and is_instance_valid(crate3d):
+			crate3d.set_madness(_madness_active)
+		_mom_bar.add_theme_stylebox_override("fill", UIKit.stylebox(Color("ffd23f") if _madness_active else Color("ff4f9a"), 8, 0))
+		if _madness_active:
+			if _hint_label != null and is_instance_valid(_hint_label) and not finished:
+				_hint_label.text = Loc.t("madness_triggered")
+			_flash_color(Color(1.0, 0.45, 0.8), 0.16, 0.22)
+	if _mom_label != null and is_instance_valid(_mom_label):
+		var want_text := Loc.t("madness") if _madness_active else Loc.t("mult_fmt", [GameState.momentum_multiplier(momentum)])
+		if _mom_label.text != want_text:
+			_mom_label.text = want_text
+			_mom_label.add_theme_color_override("font_color", Color("ffb300") if _madness_active else UIKit.TEXT)
 
-# --- In-Game-Shop -----------------------------------------------------------
-
-func _open_shop() -> void:
-	if _shop_open or finished or resolving or _overlay != null:
-		return
-	_shop_open = true
-	_shop_panel = ShopPanel.new(crate_number)
-	_shop_panel.closed.connect(_close_shop)
-	_shop_panel.toast.connect(func(text: String) -> void:
-		if _hint_label != null and is_instance_valid(_hint_label):
-			_hint_label.text = text)
-	_fx.add_child(_shop_panel)
-	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	GameState.play_sfx("click", 1.0, -9.0)
-
-func _close_shop() -> void:
-	if _shop_panel != null and is_instance_valid(_shop_panel):
-		_shop_panel.queue_free()
-	_shop_panel = null
-	_shop_open = false
-	_refresh_items()
-
-# --- Knacken, Feiern, Weiter -------------------------------------------------
-
-func _on_solved() -> void:
+func _on_crate_broken() -> void:
 	if finished or resolving:
 		return
 	finished = true
 	resolving = true
-	if _hint_label != null and is_instance_valid(_hint_label):
-		_hint_label.text = ""
-	_refresh_items()
+	var ctype := str(data.get("type", "normal"))
+	var bonus: int = LevelGenerator.break_coins(data, GameState.coin_multiplier())
+	_crate_gain += bonus
+	GameState.add_splitters(bonus)
+	var model_index := CrateLibrary.index_for_level(crate_number)
+	GameState.record_break(crate_number, model_index)
+	var mega := ctype == "tnt" or ctype == "golden" or crate_number % 5 == 0 or _madness_active
+	var strength := 22.0 if ctype == "tnt" else (18.0 if mega else 15.0)
 	GameState.play_sfx("crack", 1.0, -1.0)
-	get_tree().create_timer(0.2).timeout.connect(func() -> void: GameState.play_sfx("win", 1.0, -3.0))
-	var used := _used_time()
-	var got := LevelGenerator.stars_for(limit, used)
-	if got == 3:
-		GameState.combo += 1
-	elif got == 1:
-		GameState.combo = 0
-	var mult := GameState.madness_multiplier()
-	var reward := LevelGenerator.reward_for(crate_number, got) * mult
-	GameState.record_level(crate_number, got, reward)
-	_shake(22.0)
-	if _flash != null and is_instance_valid(_flash):
-		_flash.color = Color(1.0, 0.9, 0.55, 0.4)
-		create_tween().tween_property(_flash, "color:a", 0.0, 0.55)
-	_spawn_confetti(size * 0.5 if size.x > 0.0 else Vector2(360, 640), 110, 980.0)
-	var mega := mult > 1 or crate_number % 5 == 0
+	get_tree().create_timer(0.12).timeout.connect(func() -> void:
+		if is_instance_valid(self):
+			GameState.play_sfx("win", 1.0, -3.0))
+	if ctype == "tnt" or ctype == "golden":
+		GameState.play_sfx("powerup", 1.2, -4.0)
+	_shake(strength, 0.34)
+	_hitstop(0.05)
+	_vibrate(32)
+	_flash_color(Color(1.0, 0.9, 0.55), 0.38, 0.45)
+	_spawn_confetti(_crate_screen_pos(), 90, 980.0)
 	if mega:
 		_mega_explosion()
-	_celebrate(got, reward, mult, mega)
+	if _hint_label != null and is_instance_valid(_hint_label):
+		_hint_label.text = ""
+	_refresh_buttons()
+	_celebrate(ctype, _crate_gain, mega)
+	var next_level := crate_number + 1
+	get_tree().create_timer(1.04).timeout.connect(func() -> void:
+		if is_instance_valid(self) and is_inside_tree() and crate_number == next_level - 1:
+			_start_crate(next_level))
 
-func _celebrate(got: int, reward: int, mult: int, mega: bool) -> void:
+func _celebrate(ctype: String, total_gain: int, mega: bool) -> void:
 	var layer := Control.new()
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx.add_child(layer)
@@ -409,39 +454,117 @@ func _celebrate(got: int, reward: int, mult: int, mega: bool) -> void:
 	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cc.add_child(v)
-	var title := UIKit.display_label(Loc.t("crate_cracked"), 58 if not mega else 64, Color.WHITE)
-	_thick_outline(title, 16)
+	var title_text := Loc.t("crate_cracked")
+	var tc := Color.WHITE
+	if ctype == "tnt":
+		title_text = Loc.t("crate_tnt")
+		tc = Color("ffd23f")
+	elif ctype == "golden":
+		title_text = Loc.t("crate_golden")
+		tc = Color("ffe45e")
+	var title := UIKit.display_label(title_text, 56 if not mega else 60, tc)
+	_thick_outline(title, 15)
 	v.add_child(title)
-	var stars_l := UIKit.display_label("★".repeat(got) + "☆".repeat(3 - got), 92, UIKit.GOLD)
-	_thick_outline(stars_l, 16)
-	v.add_child(stars_l)
-	if mult > 1:
-		var ml := UIKit.display_label("MADNESS x%d!" % mult, 46, Color("ffe45e"))
-		_thick_outline(ml, 14)
-		v.add_child(ml)
-	elif mega:
-		var al := UIKit.display_label(Loc.t("all_exploded"), 42, Color.WHITE)
-		_thick_outline(al, 14)
+	if mega and ctype == "normal":
+		var al := UIKit.display_label(Loc.t("all_exploded"), 34, Color.WHITE)
+		_thick_outline(al, 12)
 		v.add_child(al)
-	var rl := UIKit.display_label(Loc.t("splitters_gain", [reward]), 44, Color("8dffbf"))
-	_thick_outline(rl, 14)
-	v.add_child(rl)
+	var gl := UIKit.display_label(Loc.t("splitters_gain", [total_gain]), 46, Color("8dffbf"))
+	_thick_outline(gl, 14)
+	v.add_child(gl)
 	layer.modulate.a = 0.0
 	var tw := layer.create_tween()
-	tw.tween_property(layer, "modulate:a", 1.0, 0.1)
-	tw.tween_interval(0.78)
-	tw.tween_property(layer, "modulate:a", 0.0, 0.2)
+	tw.tween_property(layer, "modulate:a", 1.0, 0.08)
+	tw.tween_interval(0.64)
+	tw.tween_property(layer, "modulate:a", 0.0, 0.18)
 	tw.tween_callback(layer.queue_free)
-	var next_level := crate_number + 1
-	get_tree().create_timer(1.12).timeout.connect(func() -> void:
-		if is_instance_valid(self) and is_inside_tree() and crate_number == next_level - 1:
-			_start_crate(next_level))
+
+# --- Shop / AI Tip ---------------------------------------------------------
+
+func _on_shop_pressed() -> void:
+	if _shop_open or finished or resolving or _overlay != null:
+		return
+	_shop_open = true
+	_shop_panel = ShopPanel.new(crate_number)
+	_shop_panel.closed.connect(_close_shop)
+	_shop_panel.toast.connect(func(text: String) -> void:
+		if _hint_label != null and is_instance_valid(_hint_label):
+			_hint_label.text = text)
+	_fx.add_child(_shop_panel)
+	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameState.play_sfx("click", 1.0, -9.0)
+	_refresh_buttons()
+
+func _close_shop() -> void:
+	if _shop_panel != null and is_instance_valid(_shop_panel):
+		_shop_panel.queue_free()
+	_shop_panel = null
+	_shop_open = false
+	_apply_damage_stats()
+	_refresh_buttons()
+
+func _on_tip_pressed() -> void:
+	if finished or resolving or _shop_open or coach == null:
+		return
+	_hint_label.text = Loc.t("tip_loading")
+	coach.hint(data, func(text: String) -> void:
+		if is_instance_valid(self) and not finished and not resolving and _hint_label != null and is_instance_valid(_hint_label):
+			_hint_label.text = Loc.t("tip_fmt", [text]))
+
+# --- Juice-Helfer ----------------------------------------------------------
+
+func _flash_color(c: Color, alpha: float, dur: float) -> void:
+	if _flash == null or not is_instance_valid(_flash) or _reduce_motion():
+		return
+	if _flash_tw != null and _flash_tw.is_valid():
+		_flash_tw.kill()
+	_flash.color = Color(c.r, c.g, c.b, alpha)
+	_flash_tw = create_tween()
+	_flash_tw.tween_property(_flash, "color:a", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+func _shake(strength: float = 16.0, duration: float = 0.3) -> void:
+	if strength <= 0.0 or _reduce_motion():
+		return
+	if _shake_tw != null and _shake_tw.is_valid():
+		_shake_tw.kill()
+	position = Vector2.ZERO
+	var steps := 6
+	var tw := create_tween()
+	_shake_tw = tw
+	for i in steps:
+		var k := 1.0 - float(i) / float(steps)
+		var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * strength * k
+		tw.tween_property(self, "position", off, duration / float(steps))
+	tw.tween_property(self, "position", Vector2.ZERO, 0.04)
+
+func _hitstop(duration: float) -> void:
+	if _reduce_motion() or duration <= 0.0 or _hitstop_pending:
+		return
+	_hitstop_pending = true
+	Engine.time_scale = 0.06
+	var t := get_tree().create_timer(duration, true, false, true)
+	t.timeout.connect(_end_hitstop)
+
+func _end_hitstop() -> void:
+	_hitstop_pending = false
+	Engine.time_scale = 1.0
+
+func _vibrate(ms: int) -> void:
+	if OS.has_feature("mobile") and bool(GameState.settings.get("vibration", true)) and not _reduce_motion():
+		Input.vibrate_handheld(ms)
+
+func _get_confetti_tex() -> ImageTexture:
+	if _confetti_tex == null:
+		var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_confetti_tex = ImageTexture.create_from_image(img)
+	return _confetti_tex
 
 func _spawn_confetti(pos: Vector2, amount: int, speed: float) -> void:
-	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
-	img.fill(Color.WHITE)
+	if _reduce_motion():
+		amount = maxi(1, int(float(amount) * 0.35))
 	var p := CPUParticles2D.new()
-	p.texture = ImageTexture.create_from_image(img)
+	p.texture = _get_confetti_tex()
 	p.position = pos
 	p.amount = amount
 	p.one_shot = true
@@ -470,10 +593,30 @@ func _spawn_confetti(pos: Vector2, amount: int, speed: float) -> void:
 	kill.timeout.connect(p.queue_free)
 	kill.start()
 
+func _spawn_coin_float(amount: int, crit: bool, auto: bool) -> void:
+	if _fx == null or not is_instance_valid(_fx):
+		return
+	var col := Color("ffe45e")
+	if crit:
+		col = Color("ffd23f")
+	elif auto:
+		col = Color("c9ecff")
+	var l := UIKit.display_label("+%d" % amount, 42 if crit else (22 if auto else 28), col, HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(l, 10)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx.add_child(l)
+	l.position = _crate_screen_pos() + Vector2(randf_range(-70.0, 70.0), randf_range(-30.0, 30.0))
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y - (100.0 if crit else 70.0), 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.3).set_delay(0.3)
+	tw.chain().tween_callback(l.queue_free)
+
 func _mega_explosion() -> void:
 	## "ALLES EXPLODIERT": viele Bonbon-Kisten fliegen gleichzeitig über den Screen.
+	if _reduce_motion():
+		return
 	var colors := [Color("ff4f9a"), Color("ff9a1f"), Color("ffd93d"), Color("4fd9ff"), Color("8a5cff"), Color("5fe08a"), Color("ffffff")]
-	var count := 18 + GameState.madness_tier() * 3
+	var count := 16 + GameState.madness_tier() * 2
 	for i in count:
 		var box := ColorRect.new()
 		box.color = colors[randi() % colors.size()]
@@ -489,55 +632,5 @@ func _mega_explosion() -> void:
 		tw.tween_property(box, "rotation", randf_range(-9.0, 9.0), 0.9)
 		tw.tween_property(box, "scale", Vector2(0.05, 0.05), 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.chain().tween_callback(box.queue_free)
-	for k in 4:
-		_spawn_confetti(Vector2(randf_range(120.0, 600.0), randf_range(260.0, 1040.0)), 40, 900.0)
-	_shake(30.0)
-
-func _shake(strength: float = 16.0) -> void:
-	var tw := create_tween()
-	for i in 6:
-		var off := Vector2(randf_range(-strength, strength), randf_range(-strength, strength))
-		tw.tween_property(self, "position", off, 0.035)
-	tw.tween_property(self, "position", Vector2.ZERO, 0.06)
-
-# --- Zeit abgelaufen ---------------------------------------------------------
-
-func _on_timeout() -> void:
-	if finished:
-		return
-	finished = true
-	_refresh_items()
-	GameState.combo = 0
-	GameState.save_now()
-	GameState.play_sfx("wrong", 0.65, -4.0)
-	_shake(18.0)
-	_fail_overlay()
-
-func _fail_overlay() -> void:
-	_overlay = Control.new()
-	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_fx.add_child(_overlay)
-	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
-	dim.color = Color(0.42, 0.16, 0.6, 0.52)
-	_overlay.add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var cc := CenterContainer.new()
-	_overlay.add_child(cc)
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var p := UIKit.panel(UIKit.PANEL, 30, 26)
-	p.custom_minimum_size = Vector2(600, 0)
-	cc.add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	p.add_child(v)
-	v.add_child(UIKit.display_label(Loc.t("time_up"), 48, UIKit.BAD))
-	var txt := UIKit.label(Loc.t("time_up_text"), 28, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(txt)
-	var again := UIKit.button(Loc.t("again"), 38, UIKit.BTN_ACCENT, 96)
-	again.pressed.connect(func() -> void: _start_crate(crate_number))
-	v.add_child(again)
-	var menu := UIKit.button(Loc.t("menu"), 30, UIKit.BTN, 84)
-	menu.pressed.connect(func() -> void: nav.emit("menu", null))
-	v.add_child(menu)
+	for k in 3:
+		_spawn_confetti(Vector2(randf_range(120.0, 600.0), randf_range(260.0, 1040.0)), 30, 900.0)

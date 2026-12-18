@@ -1,63 +1,74 @@
 # Kistenknacker
 
-Candy-buntes 3D-Clicker-/Idle-Spiel mit **Godot 4.8** (GDScript) und **25 in Blender prozedural gebauten Kisten-Modellen** — **eine Kiste nach der anderen, kein Level-Menü**. Offizielles Logo: das Maskottchen mit Waschbär, Vorschlaghammer und geknackter Kiste („KISTEN" / „KNACKER").
+Candy-buntes 3D-Clicker-Spiel mit **Godot 4.8** (GDScript) und **25 in Blender prozedural gebauten Kisten-Modellen** — **eine Kiste nach der anderen, kein Level-Menü, kein Timer**. Offizielles Logo: das Maskottchen mit Waschbär, Vorschlaghammer und geknackter Kiste („KISTEN" / „KNACKER").
 
 Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Englisch**, Deutsch per Toggle in den Einstellungen.
 
 ## Eindruck
 
-| Menü | Riss-Kiste (Crack Stufe 2) | Treffer-Feedback | Fehltreffer-Hinweis |
+| Menü (Sammlung) | Kiste 1 (3 HP) | Treffer + Crack-Decal | Goldener Glint |
 |---|---|---|---|
-| ![Menü](docs/screenshots/menu.png) | ![Riss-Kiste](docs/screenshots/crack.png) | ![Treffer](docs/screenshots/hit.png) | ![Hinweis](docs/screenshots/probe.png) |
+| ![Menü](docs/screenshots/menu.png) | ![Kiste](docs/screenshots/crate.png) | ![Treffer](docs/screenshots/hit.png) | ![Glint](docs/screenshots/glint.png) |
 
-| Explosion | Shop (ab Kiste 20) | Shop gesperrt | 
-|---|---|---|
-| ![Explosion](docs/screenshots/explode.png) | ![Shop](docs/screenshots/shop.png) | ![Shop gesperrt](docs/screenshots/shop_locked.png) |
+| Crit-Bruch | Explosion | MADNESS | Shop (ab Kiste 6) | Shop gesperrt |
+|---|---|---|---|---|
+| ![Crit](docs/screenshots/crit.png) | ![Explosion](docs/screenshots/explode.png) | ![Madness](docs/screenshots/madness.png) | ![Shop](docs/screenshots/shop.png) | ![Shop gesperrt](docs/screenshots/shop_locked.png) |
 
-## Spielprinzip — Clicker-Kisten-Flow
+| Einstellungen (EN default, Accessibility) |
+|---|
+| ![Settings](docs/screenshots/settings.png) |
 
-- **Kein Level-Menü:** „PLAY / CONTINUE · CRATE N" wirft dich direkt in die Kiste. Kistennummer und Combo stehen nur klein oben.
-- **Eine Kiste pro Screen, immer Riss-Kisten:** 3D-Modell aus 25 Blender-GLB-Varianten (Present, Santa, Holzkiste, Waffenkiste, Medic-Kit, Tresor, Truhe, Neon, TNT, Kristall, Mystery …).
-- **User dreht, nichts dreht von allein:** Drag (Touch/Maus) rotiert die Kiste mit Trägheit; **kein Autospin** (auch nicht im Madness-Modus). Kurzer Tap prüft, Drag rotiert.
-- **Riss finden:** Der Riss sitzt verborgen auf einer von 6 Flächen (Raster 2×2 bei Kiste 1–15, 3×3 bis 47, danach 4×4). Ein Fehltreffer zeigt per Physik-Raycast auf die Modellgeometrie einen schwebenden Hinweis: `HOT` / `WARM` / `COOL` / `ICE COLD`.
-- **Mehr Klicks als Progression:** Kiste 1–12 brauchen **1 Treffer** (crackt sofort), danach alle 12 Kisten +1 Treffer (Kiste 13: 2, Kiste 25: 3 … gedeckelt auf 10). Jeder Treffer auf die Riss-Zelle lässt ein **Crack-Decal** (3 Wachstumsstufen) an der getroffenen Stelle erscheinen, die Kiste ruckeln, den Screen shaken, Konfetti + Flash ploppen und spielt einen satten **`crack_hit`**-Impact (Pitch steigt pro Hit). Beim letzten Treffer zerfällt das Modell in seine Einzelteile → nächste Kiste ploppt automatisch (~1,1 s, kein Klick).
-- **Sterne/Zeit:** Zeitlimit skaliert mit Kiste und Trefferzahl (`base + 4.5 s pro Zusatz-Hit`); ≤ 50 % = ★★★, ≤ 80 % = ★★, sonst ★. Timeout → AGAIN/MENU-Overlay (Zeit pausiert, während der Shop offen ist).
-- **COMBO → MADNESS:** 3-Sterne-Serien erhöhen den Combo; ab Combo 2 gibt es **MADNESS** (Splitter-Multiplikator x(1+Combo), max **x8**, Regenbogen-Flashs, Dauer-Konfetti, Kisten-Glühen — ohne Autospin). Jede Madness-Kiste und jede 5. Kiste zündet **„ALLES EXPLODIERT!"** (Bonbon-Kisten, Konfetti-Bursts, Mega-Shake).
-- **Fortschritt = Madness:** `GameState.madness_tier()` steigt alle 4 Kisten (max Tier 8); das Menü wird chaotischer (mehr Kisten/Kugeln, schneller, explodierende Kisten).
-- **In-Game-Shop (SHOP-Button unten rechts, pausiert die Kiste):**
-  - **Auto Clicker** — ab **Kiste 20** freigeschaltet (Basispreis 60, Preis ×1,65 pro Stufe). Trifft die Riss-Zelle automatisch im Intervall `1,5 s × 0,84^(Lv−1)` (min. 0,28 s), mit denselben Effekten (Crack, Jolt, `crack_hit`, Konfetti, Label `AUTO HIT! x/y`).
-  - **Tools:** Sonar (markiert die per Minimax-Solver beste nächste Prüfstelle), Frost (+20 s). KI-Tipp ist frei.
-  - **Auto-Cracker (Idle):** Kasse (offline gefüllt, COLLECT-Button), Ausbau für Rate (+0,5 Kisten/Min), Wert (+25 % pro Kiste) und Offline-Kappe (+1 h).
-- **Items unten:** Sonar / Frost / AI Tip / SHOP.
+## Spielprinzip — Hammer-Clicker (Version A')
+
+- **Endloser Flow, kein Level-Menü:** „PLAY / CONTINUE · CRATE N" wirft dich direkt in die Kiste. Oben stehen nur `CRATE #N` (plus Typ-Tag), der Splitters-Zähler und die zwei Leisten. Nach dem Bruch explodiert das Modell, die nächste Kiste ploppt nach ~1,04 s automatisch rein.
+- **25 Kisten-Modelle als Sammlung:** `CrateLibrary.index_for_level()` läuft deterministisch sequenziell durch alle 25 GLBs (Kiste 1 Present, 2 Santa, 3 Holzkiste, 4 Waffenkiste, 5 Medic, … Kiste 26 wieder Present). Das Menü zeigt `COLLECTION X/25` plus 25 Punkte (●/○); jeder Bruch trägt das Modell in `GameState.collected` ein.
+- **Rotation nur durch den User:** Drag (Touch/Maus) dreht die Kiste mit Trägheit; **kein Autospin** — auch nicht im Madness-Modus. Ein Press auf die Kiste ist sofort ein Hammerschlag (Pointer-Down, kein Release-Delay); Ziehen rotiert und löst dabei genau einen Press-Hit aus.
+- **Jeder Tap zählt (kein Suchen, kein HEISS/KALT, kein Timer):** Physik-Raycast trifft die echte Modellgeometrie. An der Tap-Stelle wächst ein **Crack-Decal** (3 Stufen, letzte 7 bleiben), die Kiste ruckt, ein `-N`/`CRIT! x3`-Label ploppt, `+Splitters` fliegt als Zahl hoch, und ein Impact-Sound spielt mit steigender Pitch-Leiter je Momentum (±3 % Zufall).
+- **Kisten-HP & Tiers:** Kiste 1–5 haben **3 HP** (3 Taps); alle 5 Kisten steigt der Tier und die HP wachsen überlinear (`round(3 × 1,36^tier)`). Die HP-Leiste oben füllt sich mit dem Schaden, rechts steht `x HP`.
+- **Spezialkisten (jede Weile ein Bump):**
+  - **Fragile** (jede 6. Kiste): halbe HP (aufgerundet, min. 1) — schneller Breather.
+  - **Golden** (jede 7. Kiste): **3× Bruch-Bonus**, goldene Palette + Titel.
+  - **TNT** (jede 11. Kiste): **2× Bruch-Bonus** + Kettenexplosion/„TNT CHAIN!".
+- **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Der Auto-Hammer kann keine Crits auslösen.
+- **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
+- **Fortschritt = Madness im Menü:** `GameState.madness_tier()` steigt alle 4 Kisten (max Tier 8); der 3D-Menühintergrund wird voller/schneller und lässt Kisten explodieren.
+- **Nächster Meilenstein:** Unter der Kiste steht immer, was als Nächstes kommt (`NEXT: AUTO-HAMMER in 4 crates`, `NEXT: GOLDEN in 3 crates`, `NEXT: TIER 4 in …`).
+- **In-Game-Shop (SHOP-Button, pausiert Kiste, Momentum & Auto-Hammer):**
+  - **Hammer** — +1 Schaden pro Tap; Preis `15 × 1,5^Lv`.
+  - **Finer shavings** — +25 % Splitters pro Treffer; Preis `25 × 1,65^Lv`.
+  - **Auto-Hammer** — ab **Kiste 6** freigeschaltet; Preis `25 × 1,6^Lv`. Trifft automatisch alle `max(0,35 s, 1,8 s × 0,85^(Lv−1))`, voller Schaden, **halbe Splitters, keine Crits** — aktives Spielen bleibt durch Glints/Momentum besser.
+  - **Auto-Cracker (Idle):** Kasse (auch offline gefüllt, max. 2 h + 1 h pro „Night shift"), `COLLECT`-Button, Ausbau für Rate (+0,5 Kisten/Min, 120 × 2^Lv), Wert (+25 % pro Kiste, 150 × 2^Lv) und Offline-Kappe (100 × 2^Lv).
+- **Kein Fail-State:** Kein Timer, keine Sterne, kein Timeout-Overlay. Beim Bruch gibt es `CRATE CRACKED!` + Gesamt-Splitters (+ Bonus), bei Spezialkisten/Tier-Bumps/Madness zusätzlich „ALLES EXPLODIERT!" (Bonbon-Boxen, Konfetti-Bursts).
+- **Feedback-Budget (gegen Effekt-Überladung):** Routine-Hit = winzige Kiste-Pop/Jolt, 1,8 px Micro-Shake, 5 Krümel, leiser Sound, `+N`-Zahl; Crit = 7 px Shake (0,18 s), 35 ms Hitstop, 18 ms Vibration, 26 Partikel, Gold-Flash; Bruch = 15–22 px Shake (0,34 s), 50 ms Hitstop, 32 ms Vibration, 90 Partikel, Flash. **Accessibility:** *Reduce motion* schaltet Shake/Hitstop ab und reduziert Partikel; *Vibration* ist separat schaltbar (nur auf Mobile, Crit/Bruch).
+- **Onboarding:** Kiste 1 bricht nach 3 Taps (~2 Sekunden), das erste Upgrade (Hammer, 15) ist nach Kiste 2 bezahlbar (Test: 20 Splitters), Auto-Hammer ab Kiste 6 — Time-to-Fun < 60 s.
 
 ## KI
 
-1. **Prozedurale Kisten-KI** (`scripts/level_generator.gd`): deterministisch aus der Kistennummer (Seed), endlos; Raster, Riss-Fläche, Trefferzahl, Zeitlimit.
-2. **Lokaler Solver** (`scripts/hint_ai.gd`): Minimax-Partitionierung über alle 6 Flächen × Raster (Sonar / KI-Tipp; max. 7 Proben in den Tests).
-3. **Optionaler LLM-Coach** (`scripts/llm_coach.gd`): OpenAI-kompatibler Endpunkt (Default lokales Ollama) für Sprüche/Tipps; **komplett offline spielbar** (Fallback-Texte). Einstellungen in der App.
+1. **Prozedurale Kisten-/Ökonomie-Logik** (`scripts/level_generator.gd`): deterministisch aus der Kistennummer; Tier/HP, Spezialkisten, Coin-/Bonus-Formeln, nächster Meilenstein.
+2. **Optionaler LLM-Coach** (`scripts/llm_coach.gd`): OpenAI-kompatibler Endpunkt (Default lokales Ollama) für Sprüche beim Kistenstart (wenn aktiviert) und den `AI TIP`-Button; **komplett offline spielbar** (Fallback-Texte). Einstellungen in der App. Der frühere lokale Sonar-Solver (`hint_ai.gd`) ist mit dem Such-Loop entfernt.
 
 ## Logo, Look & Audio
 
-- **Logo (offiziell):** Maskottchen-Illustration (Waschbär mit Hammer, geknackte Kiste, „KISTEN" in Holz, „KNACKER" in Orange/Blau). Quelle `tools/logo/source.png`; `tools/logo/prepare_logo.py` entfernt den weißen Hintergrund per Flood-Fill, entfernt Schatten-/Staub-Inseln, schneidet zu → `assets/logo_mascot.png` (Menü, transparent). Daraus abgeleitet: `assets/icon_512.png`, `assets/icon.ico` (Windows-EXE), `assets/launcher_icons/{main_192x192,adaptive_foreground_432x432,adaptive_background_432x432}.png`. Verdrahtet in `project.godot` (`config/icon`) und `export_presets.cfg` (Windows `application/icon`, Android `launcher_icons/*`).
-- **Candy-Look:** Pastell-Gradient (Pink → Violett → Cyan) mit Sparkles, weiße Karten mit Bonbon-Rand & Schatten, glänzende Plastik-Kisten (Roughness 0.2, Rim-Light), Sticker-Schrift mit Kontur.
-- **Fonts (SIL OFL 1.1, `assets/fonts/`):** *Titan One* (Titel/Buttons), *Varela Round* (Body), *DejaVu Sans* (Fallback ★☆).
+- **Logo (offiziell):** Maskottchen-Illustration (Waschbär mit Hammer, geknackte Kiste, „KISTEN" in Holz, „KNACKER" in Orange/Blau). Quelle `tools/logo/source.png`; `tools/logo/prepare_logo.py` entfernt den weißen Hintergrund per Flood-Fill, entfernt Schatten-/Staub-Inseln, schneidet zu → `assets/logo_mascot.png` (Menü, transparent, ohne Shader). Daraus abgeleitet: `assets/icon_512.png`, `assets/icon.ico` (Windows-EXE), `assets/launcher_icons/{main_192x192,adaptive_foreground_432x432,adaptive_background_432x432}.png`. Verdrahtet in `project.godot` (`config/icon`) und `export_presets.cfg` (Windows `application/icon`, Android `launcher_icons/*`).
+- **Candy-Look:** Pastell-Gradient (Pink → Violett → Cyan) mit Sparkles, weiße Karten mit Bonbon-Rand & Schatten, glänzende Plastik-Kisten (Roughness 0.2, Rim-Light), Sticker-Schrift mit Kontur, 3D-Kamera näher dran (Kiste ~50 % der Bühnenhöhe, Typ-Paletten für Golden/Fragile/TNT).
+- **Fonts (SIL OFL 1.1, `assets/fonts/`):** *Titan One* (Titel/Buttons), *Varela Round* (Body), *DejaVu Sans* (Fallback ●○◆).
 - **Buttons:** Pill mit 3D-Lippe, weißem Rand, sanftem Squeeze/Stretch-Wippen + Druck-Feder, Klick-Sound.
-- **3D-Menühintergrund:** Candy-Gradient + SubViewport mit 18–46 rotierenden Kisten-Modellen + Bonbon-Kugeln; bei Fortschritt explodieren Kisten in Fragmente.
-- **Musik (global):** „Neon sign Circuit [Remake]" von **MintoDog** (OpenGameArt, **CC0**, 145 BPM) → `assets/music/menu_loop.ogg`; läuft über alle Screens, live schaltbar (*Settings → Audio → Music*).
-- **Soundeffekte (`assets/sfx/`):** `crack_hit.wav` (neuer Impact, synthetisiert via `tools/sfx/build_sfx.py`), `tap.wav` (Fehltreffer-Pop, Pitch je Temperatur), `crack.wav` (Explosion), `win.wav`, `wrong.wav`, `click.wav`, `powerup.wav`. Schaltbar unter *Settings → Audio → Sound effects*.
-- **Juice:** Crack-Decal wächst, Kisten-Jolt, Screen-Shake, Farb-Flash, Konfetti, Pop-Scale, Feier-Overlay, Timeout-Overlay, Shop-Overlay.
+- **3D-Menühintergrund:** Candy-Gradient + SubViewport mit rotierenden Kisten-Modellen + Bonbon-Kugeln; bei Fortschritt explodieren Kisten in Fragmente.
+- **Musik (global):** „Neon sign Circuit [Remake]" von **MintoDog** (OpenGameArt, **CC0**, 145 BPM) → `assets/music/menu_loop.ogg`; läuft über alle Screens (auch Settings), live schaltbar (*Settings → Audio → Music*).
+- **Soundeffekte (`assets/sfx/`, synthetisiert via `tools/sfx/build_sfx.py` bzw. statisch):** `crack_hit` (Impact, Pitch-Leiter), `crack` (Explosion), `win` (Bruch), `powerup` (Crit/Kauf/Glint), `tap` (Glint-Ping), `click` (UI). `wrong.wav` ist mit dem Timeout-Loop entfallen.
 
 ## 25 Kisten-Modelle (Blender → glTF → Godot)
 
 - `tools/blender/build_crates.py` erzeugt mit **Blender 5.3.1** headless alle 25 Low-Poly-Modelle (10–47 Bauteile für die Explosion) als `assets/crates/<name>.glb` + `manifest.json`.
 - Neu bauen: `blender --background --factory-startup --python tools/blender/build_crates.py`
-- `scripts/crate_library.gd` lädt die GLBs und wählt deterministisch pro Kistennummer (Kiste 1–5: Present, Santa, Holzkiste, Waffenkiste, Medic-Kit).
+- `scripts/crate_library.gd` lädt die GLBs und wählt deterministisch sequenziell pro Kistennummer; die Reihenfolge füllt die Sammlung von Kiste 1 bis 25.
 - Die Modelle: `present, santa, wooden, weapon_box, medic, ammo, toolbox, safe, treasure, cardboard, milk_crate, icebox, pizza_box, gold, neon, toy_box, parcel, military, candy, tnt, briefcase, lockbox, lunchbox, crystal, mystery`.
 
-## Crack-Decals
+## Crack-Decals & Glint
 
 - `tools/textures/build_crack_decals.py` erzeugt `assets/decals/crack_stage{1,2,3}.png` (192×192, transparent: dunkle Outline, gelber Riss, heller Kern, Abzweige/Splitter wachsen mit der Stufe).
-- `Crate3DView._reveal_crack()` setzt ein kamerazugewandtes Billboard-Decal an die per 3×3-Raycast gefundene, tiefste Modell-Oberfläche der Riss-Zelle und hält es leicht in Kamerarichtung vor der Oberfläche (tiefengetestet → korrekt verdeckt bei Drehung). Neu bauen: `python3 tools/textures/build_crack_decals.py`
+- `Crate3DView._add_crack_decal()` setzt pro Tap ein kamerazugewandtes Billboard-Decal (Stufe nach Schadensfortschritt, Crit 1,3× größer) an den echten Physik-Trefferpunkt; `_update_billboards()` hält es leicht in Kamerarichtung vor der Oberfläche, tiefengetestet. Max. 7 Decals.
+- Der goldene Glint ist ein prozedural gezeichneter 4-Zack-Stern (`Sprite3D`, Billboard, additive Goldfarbe), gespawnt auf der zugewandten Fläche per Raycast-Surface-Snap; 4,8 s sichtbar, ~3–4,5 s Cooldown, Trefferradius `max(0,30, min(half) × 0,55)`.
 
 ## Toolchain (CachyOS, user-space installiert)
 
@@ -78,7 +89,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 ```bash
 cd ~/Projekte/Kistenknacker
 
-# Logik-Tests (headless, 85 Checks)
+# Logik-Tests (headless, 96 Checks)
 ~/.local/bin/godot --headless --path . -s res://tests/test_core.gd
 
 # Import / Parse-Check
@@ -102,9 +113,10 @@ Android-Gerät/Emulator:
 
 ## Steuerung
 
-- **Riss-Kiste:** Kiste ziehen = im 3D-Raum drehen (nur der User, kein Autospin); antippen = prüfen. Treffer auf die Riss-Stelle zählen Hits (Crack wächst), Fehltreffer zeigen heiß/kalt.
-- **SHOP-Button:** öffnet den In-Game-Shop (pausiert Timer & Auto-Clicker); **Auto Clicker** ab Kiste 20, Sonar/Frost, Auto-Cracker-Ausbau + Collect.
-- **Sonar / Frost / AI Tip:** Items verbrauchen; KI-Tipp nutzt optional den LLM-Coach.
+- **Kiste:** Press/Tap = sofortiger Hammerschlag (jeder Treffer zählt). Ziehen = im 3D-Raum drehen (nur User, kein Autospin). Goldenen Glint treffen = 3× Schaden + 3× Splitters.
+- **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer (ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT.
+- **AI TIP:** holt einen Tipp vom optionalen LLM-Coach (Offline-Fallback eingebaut).
+- **Settings:** Englisch (Default) / Deutsch; Musik global an/aus; Soundeffekte; *Accessibility*: Reduce motion (kein Shake/Hitstop, weniger Partikel) und Vibration; KI-Coach; Reset.
 
 ## Projektstruktur
 
@@ -118,36 +130,35 @@ assets/launcher_icons/*.png   Android-Launcher-Icons (main 192, adaptive foregro
 assets/crates/*.glb           25 Blender-Kisten-Modelle + manifest.json (generiert)
 assets/decals/crack_stage*.png Crack-Decals Stufe 1–3 (generiert)
 assets/music/menu_loop.ogg    Menü-Musik (CC0, MintoDog — "Neon sign Circuit [Remake]", 145 BPM)
-assets/sfx/*.wav              Soundeffekte (crack_hit, tap, click, powerup, win, wrong, crack)
+assets/sfx/*.wav              Soundeffekte (crack_hit, crack, win, powerup, tap, click)
 assets/fonts/                 Titan One, Varela Round (OFL) + DejaVu Sans (Fallback)
 scripts/
-  game_state.gd               Autoload: Save (user://save.json), Splitter, Items (sonar/frost), Idle-Automat, Combo/Madness, Auto-Clicker (Preis/Intervall/Unlock Kiste 20), globale Musik, SFX
-  level_generator.gd          Kisten-Generierung (nur crack), Trefferzahl (hits_for_level), Zeitlimit, Sterne/Belohnung
-  crack_crate.gd              Riss-Kisten-Logik: 6 Flächen × grid, Zell-IDs, Feedback-Level, strike() mit Hits/Broken, Kandidaten
-  hint_ai.gd                  lokaler Minimax-Solver (Sonar/KI-Tipp)
-  llm_coach.gd                optionaler OpenAI-kompatibler LLM-Coach (crack-only, offline Fallback)
-  crate_library.gd            GLB-Lader + deterministische Modellwahl pro Kistennummer
-  crate3d_view.gd             3D-Kiste: Drag-Rotation (User, kein Autospin), Physik-Raycast-Tap, Surface-Snap, Crack-Decal-Billboard, Jolt, Explode in Modellteile, Sonar-Marker
-  shop_panel.gd               In-Game-Shop-Overlay (Auto Clicker, Tools, Auto-Cracker/Idle, pausiert das Spiel)
+  game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
+  level_generator.gd          Kisten-Generator: Tier (alle 5), HP (×1,36, Kiste 1 = 3), fragile (6)/golden (7)/tnt (11), Hit-/Break-Coins, nächster Meilenstein
+  crack_crate.gd              Kisten-Zustand: hp_max/hp/damage_done/broken, apply_hit(damage) -> {broken, hp, hp_max, damage_done, progress}
+  llm_coach.gd                optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip, offline Fallback)
+  crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer
+  crate3d_view.gd             3D-Kiste: Press=sofortiger Physik-Raycast-Hit (Fallback AABB-Slab), Drag-Rotation nur User (Trägheit, kein Autospin), Crack-Decal-Billboards an Tap-Punkten, Gold-Glint (Spawn/Despawn/Trefferradius/Crit), Labels, Jolt, Pop, Auto-Hit, Explode in Modellteile, Madness-Glow
+  shop_panel.gd               In-Game-Shop-Overlay: Hammer, Feinere Späne, Auto-Hammer (Unlock Kiste 6), Auto-Cracker/Idle, pausiert das Spiel
   loc.gd                      Lokalisierung EN (default) / DE — alle UI-Strings über Loc.t(key[, args])
   menu3d.gd                   MenuCrateField: Candy-Gradient + 3D-Kisten/Kugeln, Explosionen & Chaos nach Fortschritt
   juice_button.gd             Button mit Squeeze/Stretch-Wippen + Druck-Feder
   ui_kit.gd                   Candy-UI: Karten, Pill-Buttons, Fonts, Toggle-Icons, Styleboxen
   main.gd                     Router/Theme/Toast/Gradient-Hintergrund/Sparkles
-  screens/                    menu (Maskottchen-Logo, PLAY, SETTINGS), game (Clicker-Flow + Shop), settings (UI in GDScript)
+  screens/                    menu (Maskottchen-Logo, Sammlung, PLAY, SETTINGS), game (HUD + Clicker-Flow + Feedback-Budget + Shop), settings (Sprache, Audio, Accessibility, KI, Reset)
 tools/
   blender/build_crates.py     Blender-Generator für die 25 Kisten-Modelle (GLB-Export)
   logo/source.png             Original-Maskottchen-Logo (2048², weißer Hintergrund)
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3
   sfx/build_sfx.py            Synthese von crack_hit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (85 Checks)
+tests/test_core.gd            Headless-Tests (96 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 
 ## Save & Reset
 
-Save unter `user://save.json` (`~/.local/share/godot/app_userdata/Kistenknacker/save.json`): Splitter, Sterne, nächste Kiste (`max_unlocked`), Combo, Items, Idle inkl. `autoclicker`, Kasse, Settings inkl. `lang` (`en` default, `de` optional). Reset in der App: *Settings → Reset progress*.
+Save unter `user://save.json` (`~/.local/share/godot/app_userdata/Kistenknacker/save.json`), Version 2: `splitters`, `max_unlocked` (nächste Kiste), `collected` (Modell-Indizes), `upgrades` (`damage`, `coin`, `autoclicker`), `idle` (`automat`, `value`, `offline`), `pool`, `last_seen`, `settings` (`lang` en default, `music`, `sfx`, `reduce_motion`, `vibration`, LLM-Felder). Alte v1-Saves werden geladen (Basiswerte + `idle.autoclicker`-Migration; `stars`/`combo` entfallen). Reset in der App: *Settings → Reset progress*.
 
 ## Credits / Lizenzen
 
@@ -161,4 +172,5 @@ Save unter `user://save.json` (`~/.local/share/godot/app_userdata/Kistenknacker/
 ## Roadmap-Ideen
 
 - Launcher-Icons/Release-Keystore + AAB für Play Store, Steamworks (Achievements, Cloud-Saves)
-- Weitere Kisten-Modelle, Prestige-/Rebirth-Layer, tägliche Kisten, prozedurale SFX-Varianten, Vibration auf Android
+- Weitere Kisten-Typen/Modell-spezifische Mechaniken, Prestige-/Rebirth-Layer, tägliche Kisten, LiveOps-Events
+- On-Device-Test von Vibration/Haptik + Performance auf Low-End-Android; Sound-Variationen/mehr SFX-Schichten

@@ -1,7 +1,7 @@
 class_name ShopPanel
 extends Control
-## In-Game-Shop (Overlay ueber dem Spiel): Auto-Clicker, Tools, Auto-Cracker/Idle.
-## Pausiert die Kiste solange offen (GameScreen stoppt Timer & Auto-Clicker).
+## In-Game-Shop (Overlay über dem Spiel): Upgrades (Hammer, Feinere Späne, Auto-Hammer)
+## + Auto-Cracker (Idle). Pausiert die Kiste solange offen (GameScreen stoppt Auto-Hammer & Momentum).
 
 signal closed
 signal toast(text: String)
@@ -35,7 +35,6 @@ func _ready() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
 	p.add_child(root)
-	# Kopfzeile
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	root.add_child(top)
@@ -43,7 +42,7 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(title)
-	_bal = UIKit.label("", 25, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_bal = UIKit.display_label("", 28, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_bal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(_bal)
 	var close_b := UIKit.button(Loc.t("close"), 22, UIKit.BTN, 64)
@@ -65,7 +64,7 @@ func _ready() -> void:
 
 func _refresh_balance() -> void:
 	if _bal != null and is_instance_valid(_bal):
-		_bal.text = Loc.t("splitters_short", [GameState.splitters])
+		_bal.text = Loc.t("splitters_num", [GameState.splitters])
 
 func _process(_delta: float) -> void:
 	if _pool_label != null and is_instance_valid(_pool_label):
@@ -77,15 +76,9 @@ func _set_status(text: String) -> void:
 	_status.text = text
 
 func _buy_upgrade(key: String) -> void:
-	if GameState.buy_upgrade(key):
+	if GameState.buy_upgrade(key, crate_number):
 		GameState.play_sfx("powerup", 1.05, -4.0)
 		_set_status(Loc.t("bought_fmt", [_upgrade_title(key)]))
-		_rebuild()
-
-func _buy_item(item: String) -> void:
-	if GameState.buy_item(item):
-		GameState.play_sfx("powerup", 1.05, -4.0)
-		_set_status(Loc.t("bought_fmt", [Loc.t("item_" + item)]))
 		_rebuild()
 
 func _on_collect() -> void:
@@ -97,6 +90,10 @@ func _on_collect() -> void:
 
 func _upgrade_title(key: String) -> String:
 	match key:
+		"damage":
+			return Loc.t("upgrade_damage")
+		"coin":
+			return Loc.t("upgrade_coin")
 		"autoclicker":
 			return Loc.t("autoclicker_title")
 		"automat":
@@ -114,9 +111,13 @@ func _rebuild() -> void:
 	for c in _content.get_children():
 		c.queue_free()
 	_refresh_balance()
-	# --- Auto-Clicker (ab Kiste 20) ---
+	# --- Upgrades: Hammer + Feinere Späne ---
+	_content.add_child(UIKit.display_label(Loc.t("upgrades_title"), 26, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_LEFT))
+	_content.add_child(_upgrade_row("damage", Loc.t("upgrade_damage"), Loc.t("upgrade_damage_desc_fmt", [GameState.damage_per_hit()])))
+	_content.add_child(_upgrade_row("coin", Loc.t("upgrade_coin"), Loc.t("upgrade_coin_desc_fmt", [GameState.coin_multiplier()])))
+	# --- Auto-Hammer (ab Kiste 6) ---
 	var unlocked := GameState.autoclicker_unlocked(crate_number)
-	var lv := int(GameState.idle.get("autoclicker", 0))
+	var lv := GameState.upgrade_level("autoclicker")
 	var ap := UIKit.panel(UIKit.PANEL, 24, 18)
 	_content.add_child(ap)
 	var av := VBoxContainer.new()
@@ -133,10 +134,9 @@ func _rebuild() -> void:
 	arow.add_theme_constant_override("separation", 10)
 	av.add_child(arow)
 	if unlocked:
-		var price := GameState.upgrade_price("autoclicker")
 		if lv > 0:
-			var next_int := maxf(GameState.AUTOCLICKER_MIN_INTERVAL, GameState.AUTOCLICKER_BASE_INTERVAL * pow(0.84, float(lv)))
-			var stat := UIKit.label(Loc.t("autoclicker_lv_fmt", [lv, next_int]), 24, UIKit.TEXT)
+			var next_interval := maxf(GameState.AUTOCLICKER_MIN_INTERVAL, GameState.AUTOCLICKER_BASE_INTERVAL * pow(GameState.AUTOCLICKER_SPEEDUP, float(lv)))
+			var stat := UIKit.label(Loc.t("autoclicker_lv_fmt", [lv, next_interval]), 23, UIKit.TEXT)
 			stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			stat.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			arow.add_child(stat)
@@ -144,8 +144,9 @@ func _rebuild() -> void:
 			var sp := Control.new()
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			arow.add_child(sp)
+		var price := GameState.upgrade_price("autoclicker")
 		var b := UIKit.button(Loc.t("buy_fmt", [price]), 24, UIKit.BTN_ACCENT, 76)
-		b.custom_minimum_size = Vector2(190, 76)
+		b.custom_minimum_size = Vector2(186, 76)
 		b.disabled = GameState.splitters < price
 		b.pressed.connect(func() -> void: _buy_upgrade("autoclicker"))
 		arow.add_child(b)
@@ -155,10 +156,6 @@ func _rebuild() -> void:
 		lock_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lock_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		arow.add_child(lock_l)
-	# --- Tools ---
-	_content.add_child(UIKit.display_label(Loc.t("tools_title"), 26, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_LEFT))
-	for item in ["sonar", "frost"]:
-		_content.add_child(_item_row(item))
 	# --- Auto-Cracker (Idle) ---
 	_content.add_child(UIKit.display_label(Loc.t("auto_title"), 26, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_LEFT))
 	var auto_panel := UIKit.panel(UIKit.PANEL, 22, 16)
@@ -177,7 +174,7 @@ func _rebuild() -> void:
 	_pool_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	pool_row.add_child(_pool_label)
 	_pool_btn = UIKit.button(Loc.t("collect"), 22, UIKit.BTN_ACCENT, 68)
-	_pool_btn.custom_minimum_size = Vector2(190, 68)
+	_pool_btn.custom_minimum_size = Vector2(186, 68)
 	_pool_btn.disabled = int(GameState.pool) <= 0
 	_pool_btn.pressed.connect(_on_collect)
 	pool_row.add_child(_pool_btn)
@@ -200,33 +197,14 @@ func _upgrade_row(key: String, title: String, effect: String) -> PanelContainer:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.add_theme_constant_override("separation", 4)
 	h.add_child(tv)
-	tv.add_child(UIKit.label(Loc.t("lv_fmt", [title, int(GameState.idle.get(key, 0))]), 26, UIKit.TEXT))
-	tv.add_child(UIKit.label(effect, 21, UIKit.MUTED))
+	tv.add_child(UIKit.label(Loc.t("lv_fmt", [title, GameState.upgrade_level(key)]), 26, UIKit.TEXT))
+	var eff := UIKit.label(effect, 21, UIKit.MUTED)
+	eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.add_child(eff)
 	var price := GameState.upgrade_price(key)
 	var b := UIKit.button(Loc.t("buy_fmt", [price]), 23, UIKit.BTN_ACCENT, 72)
 	b.custom_minimum_size = Vector2(170, 72)
 	b.disabled = GameState.splitters < price
 	b.pressed.connect(func() -> void: _buy_upgrade(key))
-	h.add_child(b)
-	return p
-
-func _item_row(item: String) -> PanelContainer:
-	var p := UIKit.panel(UIKit.PANEL, 20, 16)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	p.add_child(h)
-	var tv := VBoxContainer.new()
-	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tv.add_theme_constant_override("separation", 4)
-	h.add_child(tv)
-	tv.add_child(UIKit.label(Loc.t("own_fmt", [Loc.t("item_" + item), int(GameState.items.get(item, 0))]), 26, UIKit.TEXT))
-	var desc := UIKit.label(GameState.item_info(item), 21, UIKit.MUTED)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tv.add_child(desc)
-	var price := GameState.item_price(item)
-	var b := UIKit.button(Loc.t("buy_fmt", [price]), 23, UIKit.BTN_ACCENT, 72)
-	b.custom_minimum_size = Vector2(170, 72)
-	b.disabled = GameState.splitters < price
-	b.pressed.connect(func() -> void: _buy_item(item))
 	h.add_child(b)
 	return p

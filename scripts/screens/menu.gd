@@ -25,6 +25,15 @@ func _ready() -> void:
 	var tag := UIKit.label(Loc.t("tagline"), 23, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(tag)
+	# Sammlung: 25 Kisten-Modelle, gefuellte Punkte = schon geknackt
+	var coll := VBoxContainer.new()
+	coll.add_theme_constant_override("separation", 2)
+	v.add_child(coll)
+	coll.add_child(UIKit.label(Loc.t("collection_fmt", [GameState.collection_count()]), 21, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var dots := ""
+	for i in CrateLibrary.count():
+		dots += ("●" if GameState.collected.has(i) else "○")
+	coll.add_child(UIKit.label(dots, 20, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER))
 	var mid_spacer := Control.new()
 	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(mid_spacer)

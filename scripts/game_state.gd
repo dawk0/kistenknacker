@@ -1,34 +1,50 @@
 extends Node
-## Autoload "GameState": Speicherstand, Währung (Splitter), Items, Idle-Automat.
+## Autoload "GameState": Speicherstand, Splitters, Upgrades, Sammlung, Idle-Automat.
+## Version A': kein Timer/Sterne/Items; Fortschritt = Kisten + Upgrades + Sammlung.
 
 signal splitters_changed(total: int)
 
 const _DEFAULT_SAVE := "user://save.json"
 
-const ITEM_BASE := {"sonar": 40, "frost": 30}
-const UPGRADE_BASE := {"automat": 120, "value": 150, "offline": 100, "autoclicker": 60}
-const UPGRADE_GROWTH := {"automat": 2.0, "value": 2.0, "offline": 2.0, "autoclicker": 1.65}
-const AUTOCLICKER_UNLOCK_LEVEL := 20
-const AUTOCLICKER_BASE_INTERVAL := 1.5
-const AUTOCLICKER_MIN_INTERVAL := 0.28
+# Upgrade-Kosten: Basis * Wachstum^Level (exponentiell)
+const UPGRADE_BASE := {
+	"damage": 15, "coin": 25, "autoclicker": 25,
+	"automat": 120, "value": 150, "offline": 100,
+}
+const UPGRADE_GROWTH := {
+	"damage": 1.5, "coin": 1.65, "autoclicker": 1.6,
+	"automat": 2.0, "value": 2.0, "offline": 2.0,
+}
+const AUTOCLICKER_UNLOCK_LEVEL := 6
+const AUTOCLICKER_BASE_INTERVAL := 1.8
+const AUTOCLICKER_MIN_INTERVAL := 0.35
+const AUTOCLICKER_SPEEDUP := 0.85
+const COIN_UPGRADE_STEP := 0.25
+const MOMENTUM_MAX := 5.0
+const MOMENTUM_DECAY := 0.55
+const MOMENTUM_MANUAL_GAIN := 1.0
+const MOMENTUM_AUTO_GAIN := 0.15
+const MOMENTUM_CRIT_BONUS := 0.5
+const MOMENTUM_STEP := 0.2
 
 var save_path: String = _DEFAULT_SAVE
 var splitters: int = 0
-var stars: Dictionary = {}          # Kiste -> 1..3
-var max_unlocked: int = 1          # nächste Kiste im endlosen Flow
-var combo: int = 0                  # Serie von 3-Sterne-Kisten -> MADNESS
-var items := {"sonar": 2, "frost": 2}
-var idle := {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
+var max_unlocked: int = 1          # naechste Kiste im endlosen Flow (hoechste Kiste + 1)
+var collected: Dictionary = {}     # Modell-Index -> true (25er-Sammlung)
+var upgrades := {"damage": 0, "coin": 0, "autoclicker": 0}
+var idle := {"automat": 0, "value": 0, "offline": 0}
 var settings := {
 	"lang": "en",
 	"music": true,
 	"sfx": true,
+	"reduce_motion": false,
+	"vibration": true,
 	"llm": false,
 	"llm_url": "http://127.0.0.1:11434/v1/chat/completions",
 	"llm_model": "llama3.2:3b",
 	"llm_key": "",
 }
-var pool: float = 0.0               # vom Automaten gesammelt, noch nicht abgeholt
+var pool: float = 0.0               # vom Auto-Cracker gesammelt, noch nicht abgeholt
 var pending_offline: int = 0
 
 var _last_seen: float = 0.0
@@ -50,7 +66,7 @@ func play_sfx(sfx: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
-	p.pitch_scale = pitch
+	p.pitch_scale = maxf(0.05, pitch)
 	p.volume_db = vol_db
 	add_child(p)
 	p.finished.connect(p.queue_free)
@@ -68,7 +84,7 @@ func _ready() -> void:
 	_save_timer.start()
 
 func _setup_music() -> void:
-	## Globale Menü-Musik: läuft über alle Screens hinweg weiter (Menu, Settings, Werkstatt, Spiel).
+	## Globale Menue-Musik: laeuft ueber alle Screens hinweg weiter und bleibt in den Settings an.
 	var path := "res://assets/music/menu_loop.ogg"
 	if not ResourceLoader.exists(path):
 		return
@@ -93,14 +109,69 @@ func update_music() -> void:
 		_music_player.stop()
 
 func _process(delta: float) -> void:
-	var rate := automat_crate_rate() * crate_value() / 60.0   # Splitter pro Sekunde
+	var rate := automat_crate_rate() * crate_value() / 60.0   # Splitters pro Sekunde (Idle)
 	if rate > 0.0:
 		pool += rate * delta
 
 func _exit_tree() -> void:
 	save_now()
 
-# --- Idle-Automat ---------------------------------------------------------
+# --- Upgrades / Kampfwerte -------------------------------------------------
+
+func upgrade_level(key: String) -> int:
+	if upgrades.has(key):
+		return int(upgrades[key])
+	return int(idle.get(key, 0))
+
+func _set_level(key: String, value: int) -> void:
+	if upgrades.has(key):
+		upgrades[key] = value
+	elif idle.has(key):
+		idle[key] = value
+
+func has_upgrade(key: String) -> bool:
+	return upgrades.has(key) or idle.has(key)
+
+func upgrade_price(key: String) -> int:
+	var base: int = int(UPGRADE_BASE.get(key, 100))
+	var growth: float = float(UPGRADE_GROWTH.get(key, 2.0))
+	return maxi(1, int(round(float(base) * pow(growth, float(upgrade_level(key))))))
+
+func buy_upgrade(key: String, current_crate: int = 0) -> bool:
+	if not has_upgrade(key):
+		return false
+	if key == "autoclicker" and not autoclicker_unlocked(current_crate):
+		return false
+	var price := upgrade_price(key)
+	if splitters < price:
+		return false
+	add_splitters(-price)
+	_set_level(key, upgrade_level(key) + 1)
+	save_now()
+	return true
+
+func damage_per_hit() -> int:
+	return 1 + int(upgrades.get("damage", 0))
+
+func coin_multiplier() -> float:
+	return 1.0 + COIN_UPGRADE_STEP * float(upgrades.get("coin", 0))
+
+func momentum_multiplier(momentum: float) -> float:
+	## Kontinuierlicher Momentum-Bonus: x1.0 bei 0 bis x2.0 bei vollem Balken.
+	return 1.0 + clampf(momentum, 0.0, MOMENTUM_MAX) * MOMENTUM_STEP
+
+func autoclicker_interval() -> float:
+	## Sekunden zwischen automatischen Treffern (sinkt pro Stufe).
+	var lv := int(upgrades.get("autoclicker", 0))
+	if lv <= 0:
+		return 0.0
+	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(AUTOCLICKER_SPEEDUP, float(lv - 1)))
+
+func autoclicker_unlocked(crate_number: int = 1) -> bool:
+	## Auto-Hammer wird ab Kiste 6 im Shop freigeschaltet (hoechster Fortschritt zaehlt).
+	return maxi(max_unlocked, crate_number) >= AUTOCLICKER_UNLOCK_LEVEL
+
+# --- Idle-Automat (Auto-Cracker) ------------------------------------------
 
 func automat_crate_rate() -> float:
 	return float(idle.get("automat", 0)) * 0.5   # Kisten pro Minute
@@ -120,75 +191,22 @@ func collect_pool() -> int:
 	save_now()
 	return amount
 
-# --- Shop -----------------------------------------------------------------
-
-func item_price(item: String) -> int:
-	var base: int = int(ITEM_BASE.get(item, 40))
-	return int(float(base) * (1.0 + 0.25 * float(items.get(item, 0))))
-
-func buy_item(item: String) -> bool:
-	var price := item_price(item)
-	if splitters < price:
-		return false
-	add_splitters(-price)
-	items[item] = int(items.get(item, 0)) + 1
-	save_now()
-	return true
-
-func upgrade_price(key: String) -> int:
-	var base: int = int(UPGRADE_BASE.get(key, 100))
-	var growth: float = float(UPGRADE_GROWTH.get(key, 2.0))
-	return int(float(base) * pow(growth, float(idle.get(key, 0))))
-
-func autoclicker_interval() -> float:
-	## Sekunden zwischen automatischen Treffern auf die Riss-Zelle (sinkt pro Stufe).
-	var lv := int(idle.get("autoclicker", 0))
-	if lv <= 0:
-		return 0.0
-	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(0.84, float(lv - 1)))
-
-func autoclicker_unlocked(crate_number: int = 1) -> bool:
-	## Auto-Clicker wird ab Kiste 20 im Shop freigeschaltet (höchster Fortschritt zählt).
-	return maxi(max_unlocked, crate_number) >= AUTOCLICKER_UNLOCK_LEVEL
-
-func buy_upgrade(key: String) -> bool:
-	if not idle.has(key):
-		return false
-	var price := upgrade_price(key)
-	if splitters < price:
-		return false
-	add_splitters(-price)
-	idle[key] = int(idle[key]) + 1
-	save_now()
-	return true
-
-func use_item(item: String) -> bool:
-	if int(items.get(item, 0)) <= 0:
-		return false
-	items[item] = int(items[item]) - 1
-	return true
-
-# --- Fortschritt ----------------------------------------------------------
+# --- Fortschritt -----------------------------------------------------------
 
 func add_splitters(amount: int) -> void:
 	splitters = maxi(0, splitters + amount)
 	splitters_changed.emit(splitters)
 
-func get_stars(level: int) -> int:
-	return int(stars.get(level, 0))
-
-func record_level(level: int, got_stars: int, reward: int) -> void:
-	stars[level] = maxi(get_stars(level), got_stars)
-	max_unlocked = maxi(max_unlocked, level + 1)
-	add_splitters(reward)
+func record_break(crate_number: int, model_index: int) -> void:
+	max_unlocked = maxi(max_unlocked, crate_number + 1)
+	collected[int(model_index)] = true
 	save_now()
 
-func madness_multiplier() -> int:
-	## Combo >= 2 -> Splitter-Multiplikator 1+Combo (max x8)
-	return 1 + mini(combo, 7) if combo >= 2 else 1
+func collection_count() -> int:
+	return collected.size()
 
 func madness_tier() -> int:
-	## Fortschritt = Madness: steigt alle 4 Kisten, max Tier 8 (Menü-Chaos, Explosionen).
+	## Fortschritt = Madness: steigt alle 4 Kisten, max Tier 8 (Menue-Chaos, Explosionen).
 	return clampi(int(float(max_unlocked - 1) / 4.0), 0, 8)
 
 # --- Persistenz -----------------------------------------------------------
@@ -196,12 +214,11 @@ func madness_tier() -> int:
 func save_now() -> void:
 	_last_seen = Time.get_unix_time_from_system()
 	var data := {
-		"version": 1,
+		"version": 2,
 		"splitters": splitters,
-		"stars": stars,
 		"max_unlocked": max_unlocked,
-		"combo": combo,
-		"items": items,
+		"collected": collected,
+		"upgrades": upgrades,
 		"idle": idle,
 		"settings": settings,
 		"pool": pool,
@@ -224,24 +241,32 @@ func _load() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var data: Dictionary = parsed
-	splitters = int(data.get("splitters", 0))
-	stars = {}
-	var saved_stars: Dictionary = data.get("stars", {})
-	for k in saved_stars.keys():
-		stars[int(k)] = int(saved_stars[k])
+	splitters = maxi(0, int(data.get("splitters", 0)))
 	max_unlocked = maxi(1, int(data.get("max_unlocked", 1)))
-	combo = maxi(0, int(data.get("combo", 0)))
-	var saved_items: Dictionary = data.get("items", {})
-	for k in items.keys():
-		items[k] = int(saved_items.get(k, items[k]))
+	collected = {}
+	var saved_col: Dictionary = data.get("collected", {})
+	for k in saved_col.keys():
+		if bool(saved_col[k]):
+			collected[int(k)] = true
+	# Migration/Reparatur: alter Save ohne Sammlung -> bereits geknackte Kisten zaehlen als gesammelt.
+	if collected.is_empty() and max_unlocked > 1:
+		var beaten := mini(25, max_unlocked - 1)
+		for i in beaten:
+			collected[i] = true
+	var saved_up: Dictionary = data.get("upgrades", {})
+	for k in upgrades.keys():
+		upgrades[k] = maxi(0, int(saved_up.get(k, upgrades[k])))
 	var saved_idle: Dictionary = data.get("idle", {})
 	for k in idle.keys():
-		idle[k] = int(saved_idle.get(k, idle[k]))
+		idle[k] = maxi(0, int(saved_idle.get(k, idle[k])))
+	# Migration alter v1-Saves: auto-clicker lag in idle["autoclicker"].
+	if saved_up.is_empty() and int(saved_idle.get("autoclicker", 0)) > 0 and int(upgrades["autoclicker"]) == 0:
+		upgrades["autoclicker"] = int(saved_idle.get("autoclicker", 0))
 	var saved_settings: Dictionary = data.get("settings", {})
 	for k in settings.keys():
 		if saved_settings.has(k):
 			settings[k] = saved_settings[k]
-	pool = float(data.get("pool", 0.0))
+	pool = maxf(0.0, float(data.get("pool", 0.0)))
 	_last_seen = float(data.get("last_seen", 0.0))
 	_apply_offline()
 
@@ -264,16 +289,12 @@ func set_language(l: String) -> void:
 	Loc.set_lang(str(settings["lang"]))
 	save_now()
 
-func item_info(item: String) -> String:
-	return Loc.t("item_info_" + item)
-
 func reset_all() -> void:
 	splitters = 0
-	stars = {}
 	max_unlocked = 1
-	combo = 0
-	items = {"sonar": 2, "frost": 2}
-	idle = {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
+	collected = {}
+	upgrades = {"damage": 0, "coin": 0, "autoclicker": 0}
+	idle = {"automat": 0, "value": 0, "offline": 0}
 	pool = 0.0
 	pending_offline = 0
 	save_now()

@@ -58,35 +58,27 @@ func _on_request_completed(result: int, _code: int, _headers: PackedStringArray,
 		cb.call(text)
 
 func taunt(level_data: Dictionary, cb: Callable) -> void:
-	var ctx := "Kiste %d (Riss-Kiste, %d Treffer noetig)" % [int(level_data.get("level", 1)), int(level_data.get("hits", 1))]
+	var ctx := "Kiste %d (Typ %s, %d HP, Tier %d)" % [
+		int(level_data.get("level", 1)), str(level_data.get("type", "normal")),
+		int(level_data.get("hp", 3)), int(level_data.get("tier", 0)) + 1,
+	]
 	var lang_name := "English" if Loc.lang == "en" else "German"
 	var msgs := [
 		{"role": "system", "content": "You are a cheeky but lovable crate spirit in a clicker game called Kistenknacker. Reply in ONE short %s sentence (max 90 chars), no quotes, no emoji." % lang_name},
-		{"role": "user", "content": "Give a provocative taunt for the next crate. Context: %s. Average stars so far: %.1f." % [ctx, _avg_stars()]},
+		{"role": "user", "content": "Give a provocative taunt for the next crate. Context: %s. Player has opened %d crates so far." % [ctx, maxi(0, GameState.max_unlocked - 1)]},
 	]
 	_ask_with_fallback(msgs, Loc.t(FALLBACK_TAUNT_KEYS[randi() % FALLBACK_TAUNT_KEYS.size()]), cb)
 
 func hint(level_data: Dictionary, cb: Callable) -> void:
 	var lvl := int(level_data.get("level", 1))
-	var secret := ""
-	var c: Dictionary = level_data.get("crack", {})
-	if not c.is_empty():
-		secret = "Riss auf sichtbarer Flaeche %d, Raster %dx%d, Position (%d,%d), Treffer noetig: %d." % [int(c["face"]), int(c["grid"]), int(c["grid"]), int(c["u"]) + 1, int(c["v"]) + 1, int(level_data.get("hits", 1))]
+	var ctype := str(level_data.get("type", "normal"))
 	var lang_name := "English" if Loc.lang == "en" else "German"
 	var msgs := [
-		{"role": "system", "content": "You are the AI hint giver in a clicker game. Reply in ONE short %s sentence (max 110 chars) that helps without revealing the solution directly." % lang_name},
-		{"role": "user", "content": "Crate %d. Secret: %s. Give a hint." % [lvl, secret]},
+		{"role": "system", "content": "You are the AI coach in a juicy clicker game. Reply in ONE short %s sentence (max 110 chars) with a fun actionable tip about tapping the crate, grabbing golden glints for 3× crits, buying upgrades, or using the auto-hammer. No quotes, no emoji." % lang_name},
+		{"role": "user", "content": "Crate %d, type %s, %d HP, tier %d. Give a tip." % [lvl, ctype, int(level_data.get("hp", 3)), int(level_data.get("tier", 0)) + 1]},
 	]
 	_ask_with_fallback(msgs, Loc.t("coach_hint_crack"), cb)
 
 func _ask_with_fallback(msgs: Array, fallback: String, cb: Callable) -> void:
 	ask(msgs, func(text: String) -> void:
 		cb.call(text if text != "" else fallback))
-
-func _avg_stars() -> float:
-	if GameState.stars.is_empty():
-		return 0.0
-	var total := 0.0
-	for v in GameState.stars.values():
-		total += float(v)
-	return total / float(GameState.stars.size())

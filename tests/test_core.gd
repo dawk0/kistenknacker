@@ -1,10 +1,9 @@
 extends SceneTree
 ## Headless-Tests: godot --headless --path . -s res://tests/test_core.gd
-## Prüft reine Spiellogik (ohne Szenen/Autoloads).
+## Prueft reine Spiellogik (ohne Szenen/Autoloads) fuer Clicker-Version A'.
 
 const LG := preload("res://scripts/level_generator.gd")
 const CrackCrateScript := preload("res://scripts/crack_crate.gd")
-const HintAIScript := preload("res://scripts/hint_ai.gd")
 const GameStateScript := preload("res://scripts/game_state.gd")
 
 var fails: int = 0
@@ -18,167 +17,167 @@ func check(cond: bool, name: String) -> void:
 
 func _init() -> void:
 	_test_generator()
+	_test_milestones()
 	_test_crack_crate()
-	_test_hint_ai_crack()
-	_test_star_and_reward()
-	_test_madness_math()
+	_test_coin_math()
+	_test_upgrades()
+	_test_momentum()
+	_test_starter_economy()
+	_test_progress_and_collection()
 	_test_idle_and_save()
 	_test_autoclicker()
 	print("TESTS %s (failures=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)
 
 func _test_generator() -> void:
-	var a: Dictionary = LG.generate(7)
-	var b: Dictionary = LG.generate(7)
-	check(str(a["type"]) == "crack" and str(b["type"]) == "crack", "Generator liefert nur Riss-Kisten")
-	check(is_equal_approx(float(a["limit"]), float(b["limit"])) and str(a["crack"]) == str(b["crack"]) and int(a["hits"]) == int(b["hits"]), "Kiste 7 deterministisch")
-	check(LG.hits_for_level(1) == 1, "Kiste 1: 1 Treffer (crackt sofort)")
-	check(LG.hits_for_level(12) == 1, "Kiste 12: 1 Treffer")
-	check(LG.hits_for_level(13) == 2, "Kiste 13: 2 Treffer")
-	check(LG.hits_for_level(25) == 3, "Kiste 25: 3 Treffer")
-	check(LG.hits_for_level(109) == 10 and LG.hits_for_level(999) == 10, "Treffer gedeckelt auf 10")
-	var grids := {}
-	var last_hits := 0
-	for lvl in range(1, 180):
-		var d: Dictionary = LG.generate(lvl)
-		check(str(d["type"]) == "crack", "Kiste %d ist Riss-Kiste" % lvl) if lvl in [1, 50, 179] else null
-		var c: Dictionary = d["crack"]
-		var n := int(c["grid"])
-		if n < 2 or n > 4 or int(c["face"]) < 0 or int(c["face"]) > 5 or int(c["u"]) < 0 or int(c["u"]) >= n or int(c["v"]) < 0 or int(c["v"]) >= n:
-			check(false, "Crack-Daten gültig in Kiste %d" % lvl)
-		if int(d["hits"]) != LG.hits_for_level(lvl) or int(d["hits"]) < last_hits:
-			check(false, "Trefferzahl steigt/gueltig in Kiste %d" % lvl)
-		last_hits = int(d["hits"])
-		if float(d["limit"]) <= 5.0:
-			check(false, "Limit > 5 in Kiste %d" % lvl)
-		grids[n] = true
-	check(grids.size() >= 3, "Crack-Raster variieren (%d Größen)" % grids.size())
-	check(float(LG.generate(13)["limit"]) > float(LG.generate(12)["limit"]), "Mehr Treffer gibt Zeitbonus (Kiste 13 > 12)")
+	check(str(LG.generate(1)["type"]) == "normal", "Kiste 1 ist normale Kiste")
+	check(int(LG.generate(1)["hp"]) == 3, "Kiste 1: 3 HP (bricht in 3 Taps)")
+	check(LG.tier_for(1) == 0 and LG.tier_for(5) == 0, "Kiste 1-5 = Tier 0")
+	check(LG.tier_for(6) == 1 and LG.tier_for(10) == 1, "Kiste 6-10 = Tier 1")
+	check(LG.tier_for(26) == 5, "Kiste 26 = Tier 5")
+	var a: Dictionary = LG.generate(9)
+	var b: Dictionary = LG.generate(9)
+	check(str(a) == str(b), "Kiste 9 deterministisch")
+	check(str(LG.generate(7)["type"]) == "golden" and str(LG.generate(14)["type"]) == "golden", "Alle 7 Kisten golden")
+	check(str(LG.generate(6)["type"]) == "fragile" and str(LG.generate(12)["type"]) == "fragile", "Alle 6 Kisten fragile")
+	check(str(LG.generate(11)["type"]) == "tnt" and str(LG.generate(22)["type"]) == "tnt", "Alle 11 Kisten TNT")
+	check(str(LG.generate(13)["type"]) == "normal", "Kiste 13 normal")
+	# Fragile = halbe HP (aufgerundet), mind. 1
+	var f6: Dictionary = LG.generate(6)
+	check(int(f6["hp"]) == maxi(1, int(ceil(float(LG.base_hp_for(6)) * 0.5))), "Fragile-Kiste hat halbe HP (%d)" % int(f6["hp"]))
+	# HP waechst ueberlinear mit Tieren; Kiste 1 bleibt 3
+	check(int(LG.generate(1)["hp"]) == 3 and int(LG.generate(2)["hp"]) == 3, "Tier-0-Kisten bleiben bei 3 HP")
+	check(LG.base_hp_for(51) > 3 * LG.base_hp_for(26), "HP waechst ueberlinear (Tier 10 > 3x Tier 5)")
+	var d5: Dictionary = LG.generate(5)
+	var d26: Dictionary = LG.generate(26)
+	check(int(d26["coins_per_hit"]) > int(d5["coins_per_hit"]), "Coins pro Hit steigen mit Tier")
+	check(int(d26["break_bonus"]) > int(d5["break_bonus"]), "Break-Bonus steigt mit Tier")
+
+func _test_milestones() -> void:
+	var m1: Dictionary = LG.next_milestone(1, 6)
+	check(str(m1["kind"]) == "autoclicker" and int(m1["crate"]) == 6, "Meilenstein ab Kiste 1: Auto-Hammer bei 6")
+	var m6: Dictionary = LG.next_milestone(6, 6)
+	check(str(m6["kind"]) == "type" and str(m6["value"]) == "golden" and int(m6["crate"]) == 7, "Meilenstein ab Kiste 6: goldene Kiste 7")
+	var m10: Dictionary = LG.next_milestone(10, 6)
+	check(str(m10["kind"]) == "type" and str(m10["value"]) == "tnt" and int(m10["crate"]) == 11, "Meilenstein ab Kiste 10: TNT 11")
+	var m15: Dictionary = LG.next_milestone(15, 6)
+	check(str(m15["kind"]) == "tier" and int(m15["crate"]) == 16 and int(m15["value"]) == 4, "Meilenstein ab Kiste 15: Tier 4 bei 16")
 
 func _test_crack_crate() -> void:
-	for lvl in [1, 7, 20, 60]:
-		var c0 = CrackCrateScript.new()
-		c0.setup(LG.generate(lvl))
-		var cands: Array = c0.candidate_ids()
-		if cands.size() != 6 * c0.grid * c0.grid or not cands.has(c0.crack_id):
-			check(false, "Kandidaten nur sichtbare Flaechen (Kiste %d)" % lvl)
-		for cid in cands:
-			if c0.id_to_face(int(cid)) < 0 or c0.id_to_face(int(cid)) > 5:
-				check(false, "Zelle auf unsichtbarer Flaeche (Kiste %d)" % lvl)
-	check(true, "Kandidaten auf allen 6 Flaechen")
-	# Kiste 1: 1 Treffer => sofort gebrochen
-	var c1 = CrackCrateScript.new()
-	c1.setup(LG.generate(1))
-	check(c1.hits_needed == 1, "Kiste 1 braucht 1 Treffer")
-	var other := -1
-	for cid in c1.candidate_ids():
-		if int(cid) != c1.crack_id:
-			other = int(cid)
-			break
-	var miss: Dictionary = c1.strike(other)
-	check(not bool(miss["hit"]) and not bool(miss["broken"]) and c1.hits_done == 0, "Fehltreffer zaehlt keinen Hit")
-	check(not c1.is_revealed() and c1.probes.has(other), "Fehltreffer speichert Feedback, Riss bleibt verborgen")
-	check(c1.feedback_level_for_cell(c1.crack_id) == 0, "Riss-Zelle liefert Level 0")
-	check(int(miss["level"]) in [1, 2, 3, 4], "Andere Zelle liefert Feedback 1..4")
-	var hit: Dictionary = c1.strike(c1.crack_id)
-	check(bool(hit["hit"]) and bool(hit["broken"]) and c1.hits_done == 1, "Erster Treffer bricht Kiste 1 sofort")
-	check(c1.is_revealed() and c1.is_solved(), "Kiste 1 nach Treffer revealed + solved")
-	# Mehrfach-Treffer: Kiste 30 braucht 3 Treffer
+	var c = CrackCrateScript.new()
+	c.setup(LG.generate(1))
+	check(c.hp_max == 3 and c.hp == 3 and not c.is_solved(), "CrackCrate Start: 3 HP")
+	var r1: Dictionary = c.apply_hit(1)
+	check(int(r1["hp"]) == 2 and not bool(r1["broken"]) and c.damage_done == 1, "Hit 1: 2 HP, nicht gebrochen")
+	check(is_equal_approx(float(r1["progress"]), 1.0 / 3.0), "Hit 1: Progress 1/3")
+	var r2: Dictionary = c.apply_hit(1)
+	check(int(r2["hp"]) == 1 and not bool(r2["broken"]) and c.damage_done == 2, "Hit 2: 1 HP")
+	var r3: Dictionary = c.apply_hit(1)
+	check(int(r3["hp"]) == 0 and bool(r3["broken"]) and c.is_solved(), "Hit 3: gebrochen")
+	check(is_equal_approx(float(r3["progress"]), 1.0), "Progress nach Bruch = 1")
+	var after: Dictionary = c.apply_hit(1)
+	check(bool(after["broken"]) and c.damage_done == 3, "Hit nach Bruch aendert nichts")
+	# Ueberkill / grosser Schaden
 	var c2 = CrackCrateScript.new()
-	c2.setup(LG.generate(30))
-	var need: int = int(c2.hits_needed)
-	check(need == 3, "Kiste 30 braucht 3 Treffer")
-	var other2 := -1
-	for cid in c2.candidate_ids():
-		if int(cid) != c2.crack_id:
-			other2 = int(cid)
-			break
-	for i in need:
-		var r: Dictionary = c2.strike(c2.crack_id)
-		check(bool(r["hit"]) and c2.hits_done == i + 1, "Treffer %d/%d zaehlt" % [i + 1, need])
-		check(bool(r["broken"]) == (i + 1 == need), "Bricht erst beim letzten Treffer (%d/%d)" % [i + 1, need])
-		check(c2.is_revealed(), "Riss nach Treffer %d sichtbar" % (i + 1))
-		if i == 0:
-			c2.strike(other2)
-			check(c2.hits_done == 1, "Fehltreffer zwischen Hits setzt Fortschritt nicht zurueck")
-	check(c2.is_solved(), "Kiste 30 nach 3 Treffern solved")
-	var extra: Dictionary = c2.strike(c2.crack_id)
-	check(bool(extra["broken"]) and c2.hits_done == need, "Weiterer Treffer nach Bruch aendert nichts")
-	# 3D-Geometrie: gegenueberliegende Flaechen weit auseinander
+	c2.setup(LG.generate(10))
+	var rd: Dictionary = c2.apply_hit(99)
+	check(bool(rd["broken"]) and int(rd["hp"]) == 0, "Grosser Schaden bricht sofort")
+	check(int(rd["damage_done"]) == 99 and is_equal_approx(float(rd["progress"]), 1.0), "Progress gedeckelt bei 1")
+	# Mindestschaden 1
 	var c3 = CrackCrateScript.new()
 	c3.setup(LG.generate(1))
-	var p_crack: Vector3 = c3.cell_pos_by_id(c3.crack_id)
-	var p_far: Vector3 = c3.cell_pos_by_id(c3.cell_id(c3.crack_face ^ 1, 0, 0))
-	check(p_crack.distance_to(p_far) > 1.0, "Plankenpositionen auf 3D-Wuerfel plausibel")
+	var rmin: Dictionary = c3.apply_hit(0)
+	check(int(rmin["hp"]) == 2, "Schaden 0 zaehlt als 1")
 
-func _test_hint_ai_crack() -> void:
-	var max_probes := 0
-	var max_level := 0
-	var solved := 0
-	var total := 0
-	for lvl in range(1, 80):
-		var d: Dictionary = LG.generate(lvl)
-		total += 1
-		var crate = CrackCrateScript.new()
-		crate.setup(d)
-		var probes := 0
-		while not crate.probes.has(crate.crack_id) and probes < crate.candidate_ids().size() + 1:
-			var cell: int = HintAIScript.best_probe(crate)
-			if not crate.candidate_ids().has(cell) and not crate.probes.has(cell):
-				check(false, "Solver schlaegt sichtbare Zelle vor (Kiste %d)" % lvl)
-				break
-			if crate.probes.has(cell):
-				break
-			crate.probe(cell)
-			probes += 1
-		if crate.probes.has(crate.crack_id):
-			solved += 1
-		if probes > max_probes:
-			max_probes = probes
-			max_level = lvl
-	check(total > 10, "Riss-Kisten getestet (%d)" % total)
-	check(solved == total, "KI-Solver findet jeden Riss (%d/%d)" % [solved, total])
-	print("  max Probes: %d (Kiste %d)" % [max_probes, max_level])
-	check(max_probes <= 10, "KI-Solver braucht <= 10 Proben (max %d)" % max_probes)
-	var c2 = CrackCrateScript.new()
-	c2.setup(LG.generate(2))
-	var other := -1
-	for cid in c2.candidate_ids():
-		if int(cid) != c2.crack_id:
-			other = int(cid)
-			break
-	c2.probe(other)
-	var cands: Array = HintAIScript.consistent_cells(c2)
-	check(cands.has(c2.crack_id) and cands.size() < c2.candidate_ids().size(), "Kandidatenmenge enthaelt Riss und schrumpft")
-	check(HintAIScript.best_probe(c2) in c2.candidate_ids(), "best_probe liefert sichtbare Zelle")
+func _test_coin_math() -> void:
+	var data := {"coins_per_hit": 2, "break_bonus": 6, "type": "normal"}
+	check(LG.hit_coins(data, 1.0, 1.0, false, false) == 2, "Hit-Coins Basis 2")
+	check(LG.hit_coins(data, 1.0, 1.0, true, false) == 6, "Crit verdreifacht Hit-Coins")
+	check(LG.hit_coins(data, 1.0, 1.0, false, true) == 1, "Auto-Hammer halbiert Coins")
+	check(LG.hit_coins(data, 1.5, 1.0, false, false) == 3, "Coin-Upgrade multipliziert")
+	check(LG.hit_coins(data, 1.0, 1.5, false, false) == 3, "Momentum-Multiplikator wirkt")
+	check(LG.hit_coins(data, 1.0, 1.0, false, false) >= 1, "Hit-Coins nie unter 1")
+	check(LG.break_coins(data, 1.0) == 6, "Break-Bonus normal 6")
+	check(LG.break_coins(data, 1.5) == 9, "Break-Bonus mit Coin-Upgrade")
+	check(LG.break_coins({"break_bonus": 6, "type": "golden"}, 1.0) == 18, "Goldene Kiste: 3x Break-Bonus")
+	check(LG.break_coins({"break_bonus": 6, "type": "tnt"}, 1.0) == 12, "TNT-Kiste: 2x Break-Bonus")
 
-func _test_star_and_reward() -> void:
-	check(LG.stars_for(40.0, 10.0) == 3, "Sternchen: schnell => 3")
-	check(LG.stars_for(40.0, 20.0) == 3, "Sternchen: genau 50% => 3")
-	check(LG.stars_for(40.0, 30.0) == 2, "Sternchen: 75% => 2")
-	check(LG.stars_for(40.0, 39.0) == 1, "Sternchen: knapp => 1")
-	check(LG.reward_for(1, 3) > LG.reward_for(1, 1), "Belohnung: mehr Sterne => mehr Splitters")
-	check(LG.reward_for(10, 3) > LG.reward_for(1, 3), "Belohnung: hoehere Kiste => mehr Splitters")
-
-func _test_madness_math() -> void:
+func _test_upgrades() -> void:
 	var gs = GameStateScript.new()
-	gs.combo = 0
-	check(gs.madness_multiplier() == 1, "Combo 0 => Multiplikator x1")
-	gs.combo = 1
-	check(gs.madness_multiplier() == 1, "Combo 1 => Multiplikator x1")
-	gs.combo = 2
-	check(gs.madness_multiplier() == 3, "Combo 2 => MADNESS x3")
-	gs.combo = 7
-	check(gs.madness_multiplier() == 8, "Combo 7 => MADNESS x8")
-	gs.combo = 30
-	check(gs.madness_multiplier() == 8, "Combo 30 => gedeckelt auf x8")
+	gs.save_path = "user://test_save.json"
+	check(gs.damage_per_hit() == 1, "Startschaden 1 pro Tap")
+	check(is_equal_approx(gs.coin_multiplier(), 1.0), "Start-Coin-Multiplikator x1.0")
+	check(gs.upgrade_price("damage") == 15, "Hammer-Upgrade Basispreis 15")
+	check(not gs.buy_upgrade("damage"), "Kauf ohne Splitter schlaegt fehl")
+	gs.splitters = 15
+	check(gs.buy_upgrade("damage"), "Hammer-Upgrade kaufbar mit 15")
+	check(gs.damage_per_hit() == 2 and gs.splitters == 0, "Kauf: +1 Schaden, 15 weg")
+	check(gs.upgrade_price("damage") == 23, "Hammer-Preis steigt (23)")
+	gs.splitters = 25
+	check(gs.upgrade_price("coin") == 25, "Späne-Upgrade Basispreis 25")
+	check(gs.buy_upgrade("coin"), "Späne-Upgrade kaufbar")
+	check(is_equal_approx(gs.coin_multiplier(), 1.25), "Coin-Upgrade: x1.25 pro Stufe")
+	gs.splitters = 100
+	check(gs.upgrade_price("autoclicker") == 25, "Auto-Hammer Basispreis 25")
+	check(not gs.buy_upgrade("autoclicker", 5), "Auto-Hammer gesperrt vor Kiste 6")
+	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer ab Kiste 6 kaufbar")
+	check(is_equal_approx(gs.autoclicker_interval(), 1.8), "Auto-Hammer Lv 1: alle 1.8 s")
+	gs.splitters = 1000
+	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer Lv 2 kaufbar")
+	check(gs.autoclicker_interval() < 1.8, "Auto-Hammer Lv 2 schneller")
+	gs.upgrades["autoclicker"] = 60
+	check(gs.autoclicker_interval() >= gs.AUTOCLICKER_MIN_INTERVAL, "Auto-Intervall gedeckelt")
+	check(gs.upgrade_price("autoclicker") > 25, "Auto-Hammer-Preis steigt")
+	check(not gs.buy_upgrade("gibtsnicht", 99), "Unbekannter Upgrade-Key schlaegt fehl")
+	gs.free()
+
+func _test_momentum() -> void:
+	var gs = GameStateScript.new()
+	check(is_equal_approx(gs.momentum_multiplier(0.0), 1.0), "Momentum 0 => x1.0")
+	check(is_equal_approx(gs.momentum_multiplier(2.5), 1.5), "Momentum 2.5 => x1.5")
+	check(is_equal_approx(gs.momentum_multiplier(5.0), 2.0), "Momentum 5 => x2.0")
+	check(is_equal_approx(gs.momentum_multiplier(99.0), 2.0), "Momentum gedeckelt auf x2.0")
+	check(gs.MOMENTUM_DECAY > 0.0 and gs.MOMENTUM_DECAY < 1.0, "Momentum klingt langsam ab")
+	gs.free()
+
+func _test_starter_economy() -> void:
+	## Erste sinnvolle Entscheidung (Hammer-Upgrade) muss nach wenigen Kisten moeglich sein.
+	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
+	var mom := 0.0
+	var coins := 0
+	for lvl in [1, 2]:
+		var data: Dictionary = LG.generate(lvl)
+		var c = CrackCrateScript.new()
+		c.setup(data)
+		while not c.is_solved():
+			mom = clampf(mom + gs.MOMENTUM_MANUAL_GAIN, 0.0, gs.MOMENTUM_MAX)
+			coins += LG.hit_coins(data, gs.coin_multiplier(), gs.momentum_multiplier(mom), false, false)
+			c.apply_hit(gs.damage_per_hit())
+		coins += LG.break_coins(data, gs.coin_multiplier())
+	check(coins >= gs.upgrade_price("damage"), "Nach Kiste 2 ist das erste Upgrade bezahlbar (%d >= %d)" % [coins, gs.upgrade_price("damage")])
+	gs.free()
+
+func _test_progress_and_collection() -> void:
+	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
 	gs.max_unlocked = 1
-	check(gs.madness_tier() == 0, "Fortschritt 1 => Madness-Tier 0")
+	gs.collected = {}
+	check(gs.max_unlocked == 1, "Start: naechste Kiste 1")
+	gs.record_break(1, 0)
+	check(gs.max_unlocked == 2, "Kiste 1 gebrochen => weiter mit Kiste 2")
+	check(gs.collection_count() == 1 and gs.collected.has(0), "Sammlung zaehlt Modell 0")
+	gs.record_break(1, 0)
+	check(gs.max_unlocked == 2 and gs.collection_count() == 1, "Wiederholung aendert Fortschritt/Sammlung nicht")
+	gs.max_unlocked = 6
+	check(gs.autoclicker_unlocked(1), "Auto-Hammer ab Kiste 6 (max_unlocked 6) freigeschaltet")
+	gs.max_unlocked = 1
+	check(not gs.autoclicker_unlocked(5) and gs.autoclicker_unlocked(6), "Auto-Hammer: Kiste 5 nein, Kiste 6 ja")
 	gs.max_unlocked = 9
 	check(gs.madness_tier() == 2, "Fortschritt 9 => Madness-Tier 2")
 	gs.max_unlocked = 999
 	check(gs.madness_tier() == 8, "Fortschritt 999 => Madness-Tier max 8")
-	check(not gs.items.has("trick") and not gs.items.has("dietrich") and gs.items.has("sonar") and gs.items.has("frost"), "Nur Sonar/Frost-Items vorhanden (Trick entfernt)")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save.json"))
 	gs.free()
 
 func _test_idle_and_save() -> void:
@@ -186,72 +185,70 @@ func _test_idle_and_save() -> void:
 	gs.save_path = "user://test_save.json"
 	gs.splitters = 0
 	gs.pool = 0.0
-	gs.combo = 0
-	gs.idle = {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
+	gs.upgrades = {"damage": 0, "coin": 0, "autoclicker": 0}
+	gs.idle = {"automat": 0, "value": 0, "offline": 0}
 	check(is_equal_approx(gs.automat_crate_rate(), 0.0), "Idle: ohne Automat 0 Kisten/Min")
 	gs.idle["automat"] = 2
 	gs.idle["value"] = 2
 	check(is_equal_approx(gs.automat_crate_rate(), 1.0), "Idle: Automat Lv 2 => 1 Kiste/Min")
 	check(is_equal_approx(gs.crate_value(), 15.0), "Idle: Wert Lv 2 => 15 Splitters/Kiste")
 	gs.idle["automat"] = 0
-	check(gs.upgrade_price("automat") == 120, "Upgrade-Preis Lv 0 = 120")
+	gs.idle["value"] = 0
+	check(gs.upgrade_price("automat") == 120, "Idle-Upgrade Preis Lv 0 = 120")
 	gs.splitters = 1000
-	check(gs.buy_upgrade("automat"), "Upgrade kaufbar mit genug Splittern")
-	check(gs.upgrade_price("automat") == 240, "Upgrade-Preis verdoppelt sich")
-	var sonar_before := int(gs.items["sonar"])
-	check(gs.buy_item("sonar"), "Item kaufbar mit genug Splittern")
-	check(int(gs.items["sonar"]) == sonar_before + 1, "Kauf erhoeht Bestand um 1")
-	gs.splitters = 0
-	check(not gs.buy_item("sonar"), "Item nicht kaufbar ohne Splitter")
-	check(int(gs.items["sonar"]) == sonar_before + 1, "Fehlkauf aendert Bestand nicht")
-	gs.items["frost"] = 1
-	check(gs.use_item("frost") and int(gs.items["frost"]) == 0, "Item-Nutzung verbraucht Bestand")
-	check(not gs.use_item("frost"), "Item-Nutzung bei 0 schlaegt fehl")
-	# Save-Roundtrip
+	check(gs.buy_upgrade("automat"), "Idle-Upgrade kaufbar")
+	check(gs.upgrade_price("automat") == 240, "Idle-Upgrade-Preis verdoppelt sich")
+	check(is_equal_approx(gs.offline_cap_hours(), 2.0), "Offline-Kappe Basis 2 h")
+	gs.pool = 30.7
+	var collected_pool: int = gs.collect_pool()
+	check(collected_pool == 30 and int(gs.pool) == 0, "Kasse einsammeln")
+	# Save-Roundtrip v2
 	gs.splitters = 4321
-	gs.stars = {1: 3, 5: 2}
-	gs.max_unlocked = 6
-	gs.combo = 4
+	gs.max_unlocked = 7
+	gs.collected = {3: true, 5: true}
+	gs.upgrades = {"damage": 2, "coin": 1, "autoclicker": 2}
+	gs.idle = {"automat": 1, "value": 2, "offline": 1}
+	gs.settings["lang"] = "de"
 	gs.pool = 12.5
-	gs.idle["autoclicker"] = 3
 	gs.save_now()
 	var gs2 = GameStateScript.new()
 	gs2.save_path = "user://test_save.json"
 	gs2.pool = 0.0
 	gs2._load()
-	check(gs2.splitters == 4321, "Save: Splitter geladen")
-	check(gs2.get_stars(5) == 2 and gs2.get_stars(1) == 3, "Save: Sterne geladen")
-	check(gs2.max_unlocked == 6, "Save: Fortschritt geladen")
-	check(gs2.combo == 4, "Save: Combo geladen")
+	check(gs2.splitters == 4321, "Save: Splitters geladen")
+	check(gs2.max_unlocked == 7, "Save: Fortschritt geladen")
+	check(gs2.collection_count() == 2 and gs2.collected.has(3) and gs2.collected.has(5), "Save: Sammlung geladen")
+	check(int(gs2.upgrades["damage"]) == 2 and int(gs2.upgrades["coin"]) == 1 and int(gs2.upgrades["autoclicker"]) == 2, "Save: Upgrades geladen")
+	check(int(gs2.idle["automat"]) == 1 and int(gs2.idle["value"]) == 2 and int(gs2.idle["offline"]) == 1, "Save: Idle geladen")
 	check(is_equal_approx(gs2.pool, 12.5), "Save: Kasse geladen")
-	check(int(gs2.items["sonar"]) == int(gs.items["sonar"]), "Save: Items geladen")
-	check(int(gs2.idle["autoclicker"]) == 3, "Save: Auto-Clicker-Level geladen")
-	gs2.pool = 30.7
-	var collected: int = gs2.collect_pool()
-	check(collected == 30 and gs2.splitters == 4321 + 30, "Kasse einsammeln")
+	check(bool(gs2.settings.get("vibration", false)) and not bool(gs2.settings.get("reduce_motion", true)), "Save: Accessibility-Defaults vorhanden")
+	# Reset
+	gs2.reset_all()
+	check(gs2.splitters == 0 and gs2.max_unlocked == 1 and gs2.collection_count() == 0, "Reset setzt Fortschritt zurueck")
+	check(gs2.damage_per_hit() == 1 and int(gs2.upgrades["autoclicker"]) == 0, "Reset setzt Upgrades zurueck")
 	gs2.free()
 	gs.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save.json"))
+	# Migration alter v1-Save (auto-clicker in idle, keine collected/upgrades)
+	var f := FileAccess.open("user://test_save_v1.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": 1, "splitters": 77, "max_unlocked": 4, "idle": {"automat": 0, "value": 0, "offline": 0, "autoclicker": 2}, "settings": {"lang": "en"}}))
+	f.close()
+	var gs3 = GameStateScript.new()
+	gs3.save_path = "user://test_save_v1.json"
+	gs3._load()
+	check(gs3.splitters == 77 and gs3.max_unlocked == 4, "v1-Save: Basiswerte geladen")
+	check(int(gs3.upgrades["autoclicker"]) == 2, "v1-Save: Auto-Clicker-Level migriert")
+	check(gs3.collection_count() == 3 and gs3.collected.has(2), "v1-Save: Sammlung aus Fortschritt gefuellt (3/25)")
+	check(bool(gs3.settings.get("vibration", false)) and not bool(gs3.settings.get("reduce_motion", true)), "v1-Save: neue Settings-Defaults")
+	gs3.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_v1.json"))
 
 func _test_autoclicker() -> void:
 	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
 	gs.max_unlocked = 1
-	gs.idle = {"automat": 0, "value": 0, "offline": 0, "autoclicker": 0}
-	check(not gs.autoclicker_unlocked(19), "Auto-Clicker gesperrt vor Kiste 20")
-	check(gs.autoclicker_unlocked(20), "Auto-Clicker ab Kiste 20 freigeschaltet")
-	gs.max_unlocked = 25
-	check(gs.autoclicker_unlocked(1), "Freischaltung bleibt ueber max_unlocked erhalten")
+	gs.upgrades = {"damage": 0, "coin": 0, "autoclicker": 0}
+	check(not gs.autoclicker_unlocked(5), "Auto-Hammer gesperrt vor Kiste 6")
+	check(gs.autoclicker_unlocked(6), "Auto-Hammer ab Kiste 6 freigeschaltet")
 	check(is_equal_approx(gs.autoclicker_interval(), 0.0), "Ohne Kauf kein Auto-Intervall")
-	check(gs.upgrade_price("autoclicker") == 60, "Auto-Clicker Basispreis 60")
-	gs.splitters = 10000
-	check(gs.buy_upgrade("autoclicker"), "Auto-Clicker kaufbar")
-	var i1: float = gs.autoclicker_interval()
-	check(is_equal_approx(i1, 1.5), "Auto-Clicker Lv 1 trifft alle 1.5 s")
-	var p1: int = gs.upgrade_price("autoclicker")
-	check(gs.buy_upgrade("autoclicker"), "Auto-Clicker Lv 2 kaufbar")
-	var i2: float = gs.autoclicker_interval()
-	check(i2 < i1, "Auto-Clicker Lv 2 ist schneller (%.2f s)" % i2)
-	check(gs.upgrade_price("autoclicker") > p1, "Auto-Clicker-Preis steigt")
-	gs.idle["autoclicker"] = 50
-	check(gs.autoclicker_interval() >= gs.AUTOCLICKER_MIN_INTERVAL, "Auto-Intervall gedeckelt (%.2f s)" % gs.autoclicker_interval())
 	gs.free()

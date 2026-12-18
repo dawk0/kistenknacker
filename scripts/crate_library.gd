@@ -4,7 +4,6 @@ extends RefCounted
 
 const DIR := "res://assets/crates/"
 const MODEL_COUNT := 25
-const SHOWCASE := [0, 1, 2, 3, 4]     # present, santa, wooden, weapon_box, medic zuerst
 
 static var _scenes: Dictionary = {}
 static var _names: Array = []
@@ -49,11 +48,10 @@ static func scene_for(idx: int) -> PackedScene:
 	return sc
 
 static func index_for_level(level: int) -> int:
-	## Deterministischer Modellwechsel pro Kistennummer; 1..5 zeigen die Showcase-Modelle.
-	if level >= 1 and level <= SHOWCASE.size():
-		return int(SHOWCASE[level - 1])
-	var h := hash("crate-model:%d" % level)
-	return absi(h) % count()
+	## Deterministisch sequenziell durch alle 25 Modelle: Kiste 1 = present, 2 = santa,
+	## 3 = wooden, 4 = weapon_box, 5 = medic, ... Kiste 26 = wieder present.
+	## So fuellt sich die Sammlung von Anfang an und alle 25 Modelle kommen garantiert.
+	return posmod(maxi(1, level) - 1, count())
 
 static func instantiate(idx: int) -> Node3D:
 	var sc := scene_for(idx)

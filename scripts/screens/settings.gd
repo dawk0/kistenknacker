@@ -98,6 +98,31 @@ func _ready() -> void:
 		GameState.settings["sfx"] = on
 		GameState.save_now())
 	apv.add_child(sfx_toggle)
+	# --- Barrierefreiheit ---
+	var accp := UIKit.panel(UIKit.PANEL, 22, 18)
+	c.add_child(accp)
+	var accv := VBoxContainer.new()
+	accv.add_theme_constant_override("separation", 8)
+	accp.add_child(accv)
+	accv.add_child(UIKit.label(Loc.t("accessibility"), 30, UIKit.ACCENT))
+	var motion_toggle := CheckButton.new()
+	motion_toggle.text = Loc.t("reduce_motion")
+	motion_toggle.button_pressed = bool(GameState.settings.get("reduce_motion", false))
+	motion_toggle.add_theme_font_size_override("font_size", 26)
+	_style_check(motion_toggle)
+	motion_toggle.toggled.connect(func(on: bool) -> void:
+		GameState.settings["reduce_motion"] = on
+		GameState.save_now())
+	accv.add_child(motion_toggle)
+	var vib_toggle := CheckButton.new()
+	vib_toggle.text = Loc.t("vibration")
+	vib_toggle.button_pressed = bool(GameState.settings.get("vibration", true))
+	vib_toggle.add_theme_font_size_override("font_size", 26)
+	_style_check(vib_toggle)
+	vib_toggle.toggled.connect(func(on: bool) -> void:
+		GameState.settings["vibration"] = on
+		GameState.save_now())
+	accv.add_child(vib_toggle)
 	# --- KI-Panel ---
 	var p := UIKit.panel(UIKit.PANEL, 22, 18)
 	c.add_child(p)
