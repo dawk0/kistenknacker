@@ -55,7 +55,7 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
 ```bash
 cd ~/Projekte/Kistenknacker
 ~/.local/bin/godot --headless --import .          # Import-Fehler/Script-Parse-Fehler
-~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (96 Checks)
+~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (100 Checks)
 ~/.local/bin/godot --headless --path . --export-release "Linux" "$PWD/build/linux/Kistenknacker.x86_64"
 ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/Kistenknacker.exe"
 ~/.local/bin/godot --headless --path . --export-debug "Android" "$PWD/build/android/Kistenknacker-debug.apk"
@@ -77,8 +77,16 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - **Economy:** `coins_per_hit = 1 + tier`, `break_bonus = 5 + 3×tier`; Upgrades: `damage` 15×1,5^Lv (+1 Schaden), `coin` 25×1,65^Lv (+25 %),
   `autoclicker` 25×1,6^Lv (Unlock **Kiste 6**); Idle: `automat` 120×2^Lv (+0,5 Kisten/Min), `value` 150×2^Lv (+25 %), `offline` 100×2^Lv (+1 h).
   Erster Kauf nach Kiste 2 bezahlbar (Test); Time-to-Fun < 60 s.
-- **Momentum/Madness:** Momentum (0..5) pro Hit +1,0 manuell / +0,15 Auto / +0,5 Crit; Abfall 0,55/s; Mult `1 + 0,2×momentum` (max x2,0);
+- **Momentum/Madness:** Momentum (0..5) pro Hit +1,0 manuell / +0,15 Auto / +0,5 Crit; Abfall 0,55/s; **Carry-over über Kisten**:
+  `_start_crate` setzt Momentum/Madness NICHT zurück, nur Feier/Shop pausieren den Abfall; Mult `1 + 0,2×momentum` (max x2,0);
   voll → MADNESS mit Hysterese (bleibt bis < 4,2), Regenbogen-Glow, x2 Splitters, Dauer-Konfetti. Kein Autospin.
+- **Feel/Onboarding:** Kiste 1 zeigt einen wippenden `TAP!`-Callout (Kind von `crate3d`, weg beim ersten Treffer). Splitters rollen per
+  `_update_balance_display()` animiert hoch (Ziel aus `splitters_changed`), `_bal_label` poppt; Crit zeigt 2D-`CRIT! ×3`-Pop.
+  `_on_crate_broken` gibt für jede erstmals geknackte Kisten-Art Sammlungsbonus (`10+2×tier`, 25. +100) und feiert
+  `NEW CRATE: <NAME>!` / `COLLECTION COMPLETE!` / `TIER N UNLOCKED!`. Erste Kiste bringt inkl. Bonus ~19 Splitters.
+- **Idle-Kasse & Shop-Hinweis:** HUD-Button `_cash_btn` (`COLLECT ◆ N`) erscheint bei `GameState.pool >= 1`, ruft `collect_pool()`;
+  `_btn_shop` wechselt auf `SHOP · BUY!`, sobald `GameState.can_buy_any(crate_number)` (billigstes verfügbares Upgrade inkl. Idle).
+  `collect_pool()` löscht `pending_offline`.
 - **Feedback-Budget:** Routine-Hit klein (Kisten-Pop/Jolt, 1,8 px Micro-Shake 0,06 s, 5 Krümel, Flash 0,05, `+N`-Float, Sound mit Pitch-Leiter + ±3 %),
   Crit mittel (7 px / 0,18 s, Hitstop 35 ms, Vibration 18 ms, 26 Partikel), Bruch groß (15–22 px / 0,34 s, Hitstop 50 ms, Vibration 32 ms, 90 Partikel).
   `_reduce_motion()` (Settings `reduce_motion`) schaltet Shake/Hitstop ab und reduziert Partikel; Vibration nur Mobile + `settings["vibration"]`.
@@ -120,8 +128,9 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - `scripts/loc.gd` — EN/DE-Wörterbuch (`Loc.t`), Default `en`.
 - `scripts/menu3d.gd` — `MenuCrateField`: Candy-Gradient + SubViewport mit 18–46 rotierenden Kisten aus `CrateLibrary`, Kugeln, Explosionen/Respawn nach `madness_tier()`.
 - `scripts/ui_kit.gd`, `scripts/juice_button.gd`, `scripts/main.gd` — Candy-UI, Button-Feder, Router/Theme/Sparkles.
-- `tests/test_core.gd` — Headless-Tests (96 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
-  Momentum, Starter-Ökonomie nach Kiste 2, Fortschritt/Sammlung, Idle/Save/v1-Migration, Auto-Hammer-Unlock), `quit(1)` bei Fail.
+- `tests/test_core.gd` — Headless-Tests (100 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
+  cheapest_upgrade_price/can_buy_any, Momentum, Starter-Ökonomie nach Kiste 2, Fortschritt/Sammlung, Idle/Save/v1-Migration,
+  Auto-Hammer-Unlock), `quit(1)` bei Fail.
 - Entfernt (nicht wieder anlegen ohne Grund): `scripts/hint_ai.gd`, `scripts/screens/workshop.gd`, `scripts/level_select.gd`,
   `scripts/rhythm_*`, `scripts/stop_*`, `scripts/lock_view.gd`, Sonar/Frost-Items, Timer/Sterne/Fail-Overlay, `wrong.wav`.
 

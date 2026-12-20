@@ -109,7 +109,10 @@ func _test_upgrades() -> void:
 	check(is_equal_approx(gs.coin_multiplier(), 1.0), "Start-Coin-Multiplikator x1.0")
 	check(gs.upgrade_price("damage") == 15, "Hammer-Upgrade Basispreis 15")
 	check(not gs.buy_upgrade("damage"), "Kauf ohne Splitter schlaegt fehl")
+	check(gs.cheapest_upgrade_price(1) == 15, "Billigstes Upgrade initial 15")
+	check(not gs.can_buy_any(1), "Ohne Splitter kein kaufbares Upgrade")
 	gs.splitters = 15
+	check(gs.can_buy_any(1), "Mit 15 Splittern ist ein Upgrade kaufbar")
 	check(gs.buy_upgrade("damage"), "Hammer-Upgrade kaufbar mit 15")
 	check(gs.damage_per_hit() == 2 and gs.splitters == 0, "Kauf: +1 Schaden, 15 weg")
 	check(gs.upgrade_price("damage") == 23, "Hammer-Preis steigt (23)")
@@ -200,8 +203,10 @@ func _test_idle_and_save() -> void:
 	check(gs.upgrade_price("automat") == 240, "Idle-Upgrade-Preis verdoppelt sich")
 	check(is_equal_approx(gs.offline_cap_hours(), 2.0), "Offline-Kappe Basis 2 h")
 	gs.pool = 30.7
+	gs.pending_offline = 5
 	var collected_pool: int = gs.collect_pool()
 	check(collected_pool == 30 and int(gs.pool) == 0, "Kasse einsammeln")
+	check(gs.pending_offline == 0, "Kasse einsammeln loescht Offline-Hinweis")
 	# Save-Roundtrip v2
 	gs.splitters = 4321
 	gs.max_unlocked = 7

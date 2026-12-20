@@ -30,7 +30,12 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
   - **Golden** (jede 7. Kiste): **3× Bruch-Bonus**, goldene Palette + Titel.
   - **TNT** (jede 11. Kiste): **2× Bruch-Bonus** + Kettenexplosion/„TNT CHAIN!".
 - **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Der Auto-Hammer kann keine Crits auslösen.
-- **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
+- **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset) und **bleibt beim Kistenwechsel erhalten** (Carry-over: die nächste Kiste startet mit dem aufgebauten Momentum bzw. Madness-Zustand). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
+- **Splitters rollen hoch:** Der Kontostand springt nicht, sondern tickt animiert zum Zielwert hoch und poppt bei jedem Einkommen; Routine-Hits, Crit-Pop (`CRIT! ×3`-Stempel in 2D) und Brüche staffeln das Feedback.
+- **Sammlungs-Bonus & Entdeckung:** Jede erstmals geknackte Kisten-Art (25er-Set) bringt sofort `+10 + 2 × Tier` Splitters extra und eine `NEW CRATE: <NAME>!`-Zeile in der Feier; die 25. Kiste gibt `+100` und `COLLECTION COMPLETE! 25/25`. Tier-Bumps (alle 5 Kisten) zeigen `TIER N UNLOCKED!`.
+- **Idle-Kasse im HUD:** Sobald der Auto-Cracker etwas in die Kasse gesammelt hat, erscheint über dem SHOP-Button ein goldener `COLLECT ◆ N`-Button — Einsammeln ohne Shop zu öffnen (zusätzlich zum COLLECT im Shop). Offline-Gewinn wird beim Start als Toast gemeldet.
+- **Shop-Bereitschaft:** Sobald mindestens ein Upgrade bezahlbar ist, wechselt der SHOP-Button zu `SHOP · BUY!` (billigstes verfügbares Upgrade wird geprüft).
+- **Onboarding-Callout:** Auf Kiste 1 wippt ein großer `TAP!`-Schriftzug über der Kiste, bis der erste Treffer landet; danach normale Hinweiszeile.
 - **Fortschritt = Madness im Menü:** `GameState.madness_tier()` steigt alle 4 Kisten (max Tier 8); der 3D-Menühintergrund wird voller/schneller und lässt Kisten explodieren.
 - **Nächster Meilenstein:** Unter der Kiste steht immer, was als Nächstes kommt (`NEXT: AUTO-HAMMER in 4 crates`, `NEXT: GOLDEN in 3 crates`, `NEXT: TIER 4 in …`).
 - **In-Game-Shop (SHOP-Button, pausiert Kiste, Momentum & Auto-Hammer):**
@@ -40,7 +45,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
   - **Auto-Cracker (Idle):** Kasse (auch offline gefüllt, max. 2 h + 1 h pro „Night shift"), `COLLECT`-Button, Ausbau für Rate (+0,5 Kisten/Min, 120 × 2^Lv), Wert (+25 % pro Kiste, 150 × 2^Lv) und Offline-Kappe (100 × 2^Lv).
 - **Kein Fail-State:** Kein Timer, keine Sterne, kein Timeout-Overlay. Beim Bruch gibt es `CRATE CRACKED!` + Gesamt-Splitters (+ Bonus), bei Spezialkisten/Tier-Bumps/Madness zusätzlich „ALLES EXPLODIERT!" (Bonbon-Boxen, Konfetti-Bursts).
 - **Feedback-Budget (gegen Effekt-Überladung):** Routine-Hit = winzige Kiste-Pop/Jolt, 1,8 px Micro-Shake, 5 Krümel, leiser Sound, `+N`-Zahl; Crit = 7 px Shake (0,18 s), 35 ms Hitstop, 18 ms Vibration, 26 Partikel, Gold-Flash; Bruch = 15–22 px Shake (0,34 s), 50 ms Hitstop, 32 ms Vibration, 90 Partikel, Flash. **Accessibility:** *Reduce motion* schaltet Shake/Hitstop ab und reduziert Partikel; *Vibration* ist separat schaltbar (nur auf Mobile, Crit/Bruch).
-- **Onboarding:** Kiste 1 bricht nach 3 Taps (~2 Sekunden), das erste Upgrade (Hammer, 15) ist nach Kiste 2 bezahlbar (Test: 20 Splitters), Auto-Hammer ab Kiste 6 — Time-to-Fun < 60 s.
+- **Onboarding:** Kiste 1 bricht nach 3 Taps (~2 Sekunden), wippender `TAP!`-Callout bis zum ersten Treffer, das erste Upgrade (Hammer, 15) ist nach Kiste 2 bezahlbar (Test: 20 Splitters, SHOP zeigt dann `SHOP · BUY!`), Auto-Hammer ab Kiste 6 — Time-to-Fun < 60 s.
 
 ## KI
 
@@ -89,7 +94,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 ```bash
 cd ~/Projekte/Kistenknacker
 
-# Logik-Tests (headless, 96 Checks)
+# Logik-Tests (headless, 100 Checks)
 ~/.local/bin/godot --headless --path . -s res://tests/test_core.gd
 
 # Import / Parse-Check
@@ -114,7 +119,7 @@ Android-Gerät/Emulator:
 ## Steuerung
 
 - **Kiste:** Press/Tap = sofortiger Hammerschlag (jeder Treffer zählt). Ziehen = im 3D-Raum drehen (nur User, kein Autospin). Goldenen Glint treffen = 3× Schaden + 3× Splitters.
-- **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer (ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT.
+- **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer (ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT. Ist etwas bezahlbar, zeigt der Button `SHOP · BUY!`; die Idle-Kasse lässt sich zusätzlich direkt über `COLLECT ◆ N` über dem Button einsammeln.
 - **AI TIP:** holt einen Tipp vom optionalen LLM-Coach (Offline-Fallback eingebaut).
 - **Settings:** Englisch (Default) / Deutsch; Musik global an/aus; Soundeffekte; *Accessibility*: Reduce motion (kein Shake/Hitstop, weniger Partikel) und Vibration; KI-Coach; Reset.
 
@@ -133,11 +138,11 @@ assets/music/menu_loop.ogg    Menü-Musik (CC0, MintoDog — "Neon sign Circuit 
 assets/sfx/*.wav              Soundeffekte (crack_hit, crack, win, powerup, tap, click)
 assets/fonts/                 Titan One, Varela Round (OFL) + DejaVu Sans (Fallback)
 scripts/
-  game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
+  game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, cheapest_upgrade_price/can_buy_any, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
   level_generator.gd          Kisten-Generator: Tier (alle 5), HP (×1,36, Kiste 1 = 3), fragile (6)/golden (7)/tnt (11), Hit-/Break-Coins, nächster Meilenstein
   crack_crate.gd              Kisten-Zustand: hp_max/hp/damage_done/broken, apply_hit(damage) -> {broken, hp, hp_max, damage_done, progress}
   llm_coach.gd                optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip, offline Fallback)
-  crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer
+  crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer + display_name für Sammlung/Feier
   crate3d_view.gd             3D-Kiste: Press=sofortiger Physik-Raycast-Hit (Fallback AABB-Slab), Drag-Rotation nur User (Trägheit, kein Autospin), Crack-Decal-Billboards an Tap-Punkten, Gold-Glint (Spawn/Despawn/Trefferradius/Crit), Labels, Jolt, Pop, Auto-Hit, Explode in Modellteile, Madness-Glow
   shop_panel.gd               In-Game-Shop-Overlay: Hammer, Feinere Späne, Auto-Hammer (Unlock Kiste 6), Auto-Cracker/Idle, pausiert das Spiel
   loc.gd                      Lokalisierung EN (default) / DE — alle UI-Strings über Loc.t(key[, args])
@@ -152,7 +157,7 @@ tools/
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3
   sfx/build_sfx.py            Synthese von crack_hit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (96 Checks)
+tests/test_core.gd            Headless-Tests (100 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 

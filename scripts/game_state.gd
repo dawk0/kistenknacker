@@ -150,6 +150,19 @@ func buy_upgrade(key: String, current_crate: int = 0) -> bool:
 	save_now()
 	return true
 
+func cheapest_upgrade_price(current_crate: int = 1) -> int:
+	## Billigstes aktuell verfügbares Upgrade (für den "SHOP · BUY!"-Hinweis im HUD).
+	var best := mini(upgrade_price("damage"), upgrade_price("coin"))
+	if autoclicker_unlocked(current_crate):
+		best = mini(best, upgrade_price("autoclicker"))
+	best = mini(best, upgrade_price("automat"))
+	best = mini(best, upgrade_price("value"))
+	best = mini(best, upgrade_price("offline"))
+	return best
+
+func can_buy_any(current_crate: int = 1) -> bool:
+	return splitters >= cheapest_upgrade_price(current_crate)
+
 func damage_per_hit() -> int:
 	return 1 + int(upgrades.get("damage", 0))
 
@@ -187,6 +200,7 @@ func collect_pool() -> int:
 	if amount <= 0:
 		return 0
 	pool -= float(amount)
+	pending_offline = 0
 	add_splitters(amount)
 	save_now()
 	return amount

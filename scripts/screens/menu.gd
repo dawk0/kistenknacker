@@ -29,7 +29,9 @@ func _ready() -> void:
 	var coll := VBoxContainer.new()
 	coll.add_theme_constant_override("separation", 2)
 	v.add_child(coll)
-	coll.add_child(UIKit.label(Loc.t("collection_fmt", [GameState.collection_count()]), 21, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var coll_done := GameState.collection_count() >= CrateLibrary.count()
+	var coll_text := Loc.t("collection_complete") if coll_done else Loc.t("collection_fmt", [GameState.collection_count()])
+	coll.add_child(UIKit.label(coll_text, 21, UIKit.GOLD if coll_done else UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var dots := ""
 	for i in CrateLibrary.count():
 		dots += ("●" if GameState.collected.has(i) else "○")

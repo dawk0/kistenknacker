@@ -31,6 +31,14 @@ var _next_label: Label
 var _hint_label: Label
 var _btn_shop: Button
 var _btn_tip: Button
+var _cash_btn: Button
+var _tap_callout: Label
+var _tap_callout_tw: Tween
+var _bal_tw: Tween
+var _shown_balance: float = 0.0
+var _balance_target: int = 0
+var _cash_shown: int = -1
+var _shop_ready: bool = false
 var _overlay: Control
 var _shop_panel: ShopPanel
 var _shop_open: bool = false
@@ -55,6 +63,8 @@ func _ready() -> void:
 	add_child(_fx)
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameState.splitters_changed.connect(_on_balance_changed)
+	_shown_balance = float(GameState.splitters)
+	_balance_target = GameState.splitters
 	_start_crate(crate_number)
 
 func _exit_tree() -> void:
@@ -66,6 +76,7 @@ func _exit_tree() -> void:
 func _start_crate(lvl: int) -> void:
 	if not is_inside_tree():
 		return
+	_hide_tap_callout()
 	crate_number = maxi(1, lvl)
 	if _stage != null and is_instance_valid(_stage):
 		_stage.visible = false
@@ -91,8 +102,13 @@ func _start_crate(lvl: int) -> void:
 	_chaos_t = 0.0
 	_auto_t = 0.0
 	_crate_gain = 0
-	momentum = 0.0
-	_madness_active = false
+	_cash_shown = -1
+	_shop_ready = false
+	_balance_target = GameState.splitters
+	_shown_balance = float(GameState.splitters)
+	if _bal_tw != null and _bal_tw.is_valid():
+		_bal_tw.kill()
+	_bal_tw = null
 	data = LevelGenerator.generate(crate_number)
 	crack = CrackCrate.new()
 	crack.setup(data)
@@ -102,6 +118,11 @@ func _start_crate(lvl: int) -> void:
 	add_child(coach)
 	_build_ui()
 	_apply_damage_stats()
+	_update_momentum_ui()
+	_refresh_cash_btn()
+	_update_shop_ready()
+	if crate_number == 1:
+		_show_tap_callout()
 	var interval := GameState.autoclicker_interval()
 	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number):
 		_auto_t = minf(interval * 0.6, 0.7)
@@ -176,7 +197,7 @@ func _build_ui() -> void:
 	_mom_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mom_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_mom_bar.add_theme_stylebox_override("background", UIKit.stylebox(Color(1, 1, 1, 0.55), 8, 0))
-	_mom_bar.add_theme_stylebox_override("fill", UIKit.stylebox(Color("ff4f9a"), 8, 0))
+	_mom_bar.add_theme_stylebox_override("fill", UIKit.stylebox(Color("ffd23f") if _madness_active else Color("ff4f9a"), 8, 0))
 	mom_row.add_child(_mom_bar)
 	_mom_label = UIKit.display_label(Loc.t("mult_fmt", [1.0]), 22, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
 	_thick_outline(_mom_label, 8)
@@ -189,6 +210,7 @@ func _build_ui() -> void:
 	v.add_child(center)
 	crate3d = Crate3DView.new(crack)
 	crate3d.set_palette_index(crate_number, ctype)
+	crate3d.set_madness(_madness_active)
 	crate3d.struck.connect(_on_struck)
 	crate3d.glint_appeared.connect(_on_glint_appeared)
 	center.add_child(crate3d)
@@ -201,6 +223,11 @@ func _build_ui() -> void:
 	_next_label = UIKit.display_label(_next_milestone_text(), 19, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	_thick_outline(_next_label, 7)
 	v.add_child(_next_label)
+	# --- Idle-Kasse direkt im HUD einsammeln (nur sichtbar, wenn etwas drin ist) ---
+	_cash_btn = UIKit.button(Loc.t("collect_cash_fmt", [int(GameState.pool)]), 22, UIKit.GOLD, 62)
+	_cash_btn.visible = false
+	_cash_btn.pressed.connect(_on_collect_cash)
+	v.add_child(_cash_btn)
 	# --- Bottom: SHOP + AI TIP ---
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 10)
@@ -225,6 +252,8 @@ func _build_ui() -> void:
 	_crate_bar_label.text = Loc.t("hp_fmt", [crack.hp]) if crack != null else ""
 	_mom_bar.value = 0.0
 	_refresh_buttons()
+	_refresh_cash_btn()
+	_update_shop_ready()
 
 func _title_text() -> String:
 	var t := str(data.get("type", "normal"))
@@ -287,6 +316,9 @@ func _crate_screen_pos() -> Vector2:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_update_balance_display(delta)
+	_refresh_cash_btn()
+	_update_shop_ready()
 	_apply_damage_stats()
 	if data.is_empty() or finished or resolving or _shop_open:
 		return
@@ -311,8 +343,79 @@ func _process(delta: float) -> void:
 			_spawn_confetti(_crate_screen_pos() + Vector2(randf_range(-160.0, 160.0), randf_range(-140.0, 140.0)), 7, 380.0)
 
 func _on_balance_changed(total: int) -> void:
+	_balance_target = total
 	if _bal_label != null and is_instance_valid(_bal_label):
-		_bal_label.text = Loc.t("splitters_num", [total])
+		_bal_label.pivot_offset = _bal_label.size * 0.5
+		if _bal_tw != null and _bal_tw.is_valid():
+			_bal_tw.kill()
+		_bal_label.scale = Vector2(1.16, 1.16)
+		_bal_tw = create_tween()
+		_bal_tw.tween_property(_bal_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _update_balance_display(delta: float) -> void:
+	## Splitters rollen hoch statt zu springen (Number-go-up-Juice).
+	if _bal_label == null or not is_instance_valid(_bal_label):
+		return
+	var target := float(_balance_target)
+	if not is_equal_approx(_shown_balance, target):
+		_shown_balance = move_toward(_shown_balance, target, maxf(60.0, absf(target - _shown_balance) * 10.0) * delta)
+		if absf(target - _shown_balance) < 0.5:
+			_shown_balance = target
+	var want := Loc.t("splitters_num", [int(round(_shown_balance))])
+	if _bal_label.text != want:
+		_bal_label.text = want
+
+func _refresh_cash_btn() -> void:
+	if _cash_btn == null or not is_instance_valid(_cash_btn):
+		return
+	var amt := int(GameState.pool)
+	if amt == _cash_shown:
+		return
+	_cash_shown = amt
+	_cash_btn.visible = amt >= 1
+	if amt >= 1:
+		_cash_btn.text = Loc.t("collect_cash_fmt", [amt])
+
+func _on_collect_cash() -> void:
+	var gain := GameState.collect_pool()
+	if gain > 0:
+		GameState.play_sfx("powerup", 1.05, -5.0)
+		_spawn_coin_float(gain, false, true)
+		_refresh_cash_btn()
+
+func _update_shop_ready() -> void:
+	if _btn_shop == null or not is_instance_valid(_btn_shop):
+		return
+	var ready := not finished and not resolving and not _shop_open and GameState.can_buy_any(crate_number)
+	if ready == _shop_ready:
+		return
+	_shop_ready = ready
+	_btn_shop.text = Loc.t("shop_ready") if ready else Loc.t("shop")
+
+func _show_tap_callout() -> void:
+	## Auf Kiste 1: wippender TAP!-Hinweis direkt über der Kiste, verschwindet beim ersten Treffer.
+	if crate3d == null or not is_instance_valid(crate3d):
+		return
+	_tap_callout = UIKit.display_label(Loc.t("tap_callout"), 48, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(_tap_callout, 16)
+	_tap_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tap_callout.size = Vector2(220, 70)
+	_tap_callout.position = Vector2((Crate3DView.VIEW_SIZE - 220.0) * 0.5, 24.0)
+	_tap_callout.pivot_offset = Vector2(110, 35)
+	crate3d.add_child(_tap_callout)
+	_tap_callout_tw = _tap_callout.create_tween().set_loops()
+	_tap_callout_tw.tween_property(_tap_callout, "position:y", 8.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tap_callout_tw.parallel().tween_property(_tap_callout, "scale", Vector2(1.12, 1.12), 0.32)
+	_tap_callout_tw.tween_property(_tap_callout, "position:y", 24.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tap_callout_tw.parallel().tween_property(_tap_callout, "scale", Vector2.ONE, 0.32)
+
+func _hide_tap_callout() -> void:
+	if _tap_callout_tw != null and _tap_callout_tw.is_valid():
+		_tap_callout_tw.kill()
+	_tap_callout_tw = null
+	if _tap_callout != null and is_instance_valid(_tap_callout):
+		_tap_callout.queue_free()
+	_tap_callout = null
 
 func _refresh_buttons() -> void:
 	var dis := finished or resolving
@@ -331,6 +434,7 @@ func _on_glint_appeared() -> void:
 func _on_struck(info: Dictionary) -> void:
 	if crack == null or finished:
 		return
+	_hide_tap_callout()
 	var is_auto: bool = bool(info.get("auto", false))
 	var crit: bool = bool(info.get("crit", false))
 	var broken: bool = bool(info.get("broken", false))
@@ -352,6 +456,8 @@ func _on_struck(info: Dictionary) -> void:
 	else:
 		GameState.play_sfx("crack_hit", pitch * (0.85 if is_auto else 1.0), -7.0 if is_auto else -3.0)
 	_spawn_coin_float(coins, crit, is_auto)
+	if crit:
+		_spawn_crit_pop()
 	_update_crate_bar(progress)
 	_update_momentum_ui()
 	if not broken and _hint_label != null and is_instance_valid(_hint_label):
@@ -415,7 +521,19 @@ func _on_crate_broken() -> void:
 	_crate_gain += bonus
 	GameState.add_splitters(bonus)
 	var model_index := CrateLibrary.index_for_level(crate_number)
+	var is_new := not GameState.collected.has(model_index)
 	GameState.record_break(crate_number, model_index)
+	var collection_complete := false
+	if is_new:
+		# Sammlungs-Bonus fuer jede erstmals geknackte Kisten-Art (25er-Set).
+		var coll_bonus := 10 + 2 * int(data.get("tier", 0))
+		if GameState.collection_count() >= CrateLibrary.count():
+			coll_bonus += 100
+			collection_complete = true
+		_crate_gain += coll_bonus
+		GameState.add_splitters(coll_bonus)
+	var next_tier := LevelGenerator.tier_for(crate_number + 1)
+	var tier_up := next_tier > int(data.get("tier", 0))
 	var mega := ctype == "tnt" or ctype == "golden" or crate_number % 5 == 0 or _madness_active
 	var strength := 22.0 if ctype == "tnt" else (18.0 if mega else 15.0)
 	GameState.play_sfx("crack", 1.0, -1.0)
@@ -424,6 +542,8 @@ func _on_crate_broken() -> void:
 			GameState.play_sfx("win", 1.0, -3.0))
 	if ctype == "tnt" or ctype == "golden":
 		GameState.play_sfx("powerup", 1.2, -4.0)
+	if is_new:
+		GameState.play_sfx("powerup", 1.35, -6.0)
 	_shake(strength, 0.34)
 	_hitstop(0.05)
 	_vibrate(32)
@@ -434,13 +554,13 @@ func _on_crate_broken() -> void:
 	if _hint_label != null and is_instance_valid(_hint_label):
 		_hint_label.text = ""
 	_refresh_buttons()
-	_celebrate(ctype, _crate_gain, mega)
+	_celebrate(ctype, _crate_gain, mega, is_new, model_index, collection_complete, tier_up, next_tier)
 	var next_level := crate_number + 1
 	get_tree().create_timer(1.04).timeout.connect(func() -> void:
 		if is_instance_valid(self) and is_inside_tree() and crate_number == next_level - 1:
 			_start_crate(next_level))
 
-func _celebrate(ctype: String, total_gain: int, mega: bool) -> void:
+func _celebrate(ctype: String, total_gain: int, mega: bool, is_new: bool = false, model_index: int = -1, collection_complete: bool = false, tier_up: bool = false, next_tier: int = 0) -> void:
 	var layer := Control.new()
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx.add_child(layer)
@@ -465,9 +585,21 @@ func _celebrate(ctype: String, total_gain: int, mega: bool) -> void:
 	var title := UIKit.display_label(title_text, 56 if not mega else 60, tc)
 	_thick_outline(title, 15)
 	v.add_child(title)
+	if is_new and model_index >= 0:
+		var nl := UIKit.display_label(Loc.t("new_crate_fmt", [CrateLibrary.display_name(model_index)]), 28, Color.WHITE)
+		_thick_outline(nl, 10)
+		v.add_child(nl)
+	if collection_complete:
+		var cl := UIKit.display_label(Loc.t("collection_complete"), 26, Color("ffe45e"))
+		_thick_outline(cl, 9)
+		v.add_child(cl)
+	if tier_up:
+		var tl := UIKit.display_label(Loc.t("tier_up_fmt", [next_tier]), 30, Color("7cf2ff"))
+		_thick_outline(tl, 10)
+		v.add_child(tl)
 	if mega and ctype == "normal":
-		var al := UIKit.display_label(Loc.t("all_exploded"), 34, Color.WHITE)
-		_thick_outline(al, 12)
+		var al := UIKit.display_label(Loc.t("all_exploded"), 32, Color.WHITE)
+		_thick_outline(al, 11)
 		v.add_child(al)
 	var gl := UIKit.display_label(Loc.t("splitters_gain", [total_gain]), 46, Color("8dffbf"))
 	_thick_outline(gl, 14)
@@ -609,6 +741,26 @@ func _spawn_coin_float(amount: int, crit: bool, auto: bool) -> void:
 	var tw := l.create_tween().set_parallel(true)
 	tw.tween_property(l, "position:y", l.position.y - (100.0 if crit else 70.0), 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.3).set_delay(0.3)
+	tw.chain().tween_callback(l.queue_free)
+
+func _spawn_crit_pop() -> void:
+	## Großer 2D-CRIT!-Stempel über der Kiste (zufriedenstellendes Feedback bei Glint-Treffern).
+	if _fx == null or not is_instance_valid(_fx):
+		return
+	var l := UIKit.display_label(Loc.t("crit_pop"), 54, Color("ffd23f"), HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(l, 14)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx.add_child(l)
+	l.size = Vector2(300, 76)
+	l.position = _crate_screen_pos() + Vector2(-150.0, -190.0)
+	l.pivot_offset = Vector2(150, 38)
+	l.rotation = deg_to_rad(-6.0)
+	l.scale = Vector2(0.55, 0.55)
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "scale", Vector2(1.18, 1.18), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "position:y", l.position.y - 60.0, 0.62).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.2).set_delay(0.42)
+	tw.chain().tween_property(l, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.chain().tween_callback(l.queue_free)
 
 func _mega_explosion() -> void:

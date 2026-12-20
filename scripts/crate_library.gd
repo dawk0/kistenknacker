@@ -34,6 +34,10 @@ static func name_of(idx: int) -> String:
 		return str(_names[idx])
 	return "crate_%d" % idx
 
+static func display_name(idx: int) -> String:
+	## Anzeigename für die Sammlung/Neue-Kiste-Feier (z. B. "weapon_box" -> "WEAPON BOX").
+	return name_of(idx).replace("_", " ").to_upper()
+
 static func scene_for(idx: int) -> PackedScene:
 	_ensure()
 	var n := count()
