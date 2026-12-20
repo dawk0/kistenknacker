@@ -20,9 +20,8 @@ const UPGRADE_GROWTH := {
 const AUTO_UPGRADE_KEYS := ["autoclicker", "auto_power", "auto_crit", "auto_twin"]
 const AUTOCLICKER_UNLOCK_LEVEL := 6
 const AUTOCLICKER_BASE_INTERVAL := 1.8
-const AUTOCLICKER_MIN_INTERVAL := 0.05
 const AUTOCLICKER_SPEEDUP := 0.85
-const AUTOCLICKER_SPEED_CAP_LEVEL := 23
+const AUTOCLICKER_INTERVAL_FLOOR := 0.0005   # reine Zahlenbremse (Lv ~52, praktisch unerreichbar)
 const AUTO_TWIN_DAMAGE_MULT := 0.5
 const COIN_UPGRADE_STEP := 0.25
 const MOMENTUM_MAX := 5.0
@@ -44,6 +43,7 @@ var settings := {
 	"sfx": true,
 	"reduce_motion": false,
 	"vibration": true,
+	"glitches": true,
 	"llm": false,
 	"llm_url": "http://127.0.0.1:11434/v1/chat/completions",
 	"llm_model": "llama3.2:3b",
@@ -179,17 +179,9 @@ func damage_per_hit() -> int:
 func auto_power_bonus() -> int:
 	return int(upgrades.get("auto_power", 0))
 
-func auto_overflow_damage() -> int:
-	## Ab Lv 24 (0,05-s-Tempo-Limit) bringt jede weitere Speed-Stufe +1 Auto-Schaden (endlos).
-	return maxi(0, int(upgrades.get("autoclicker", 0)) - AUTOCLICKER_SPEED_CAP_LEVEL)
-
-func auto_hammer_bonus() -> int:
-	## Bonus-Schaden eines Auto-Treffers: Heavy Auto-Hammer + Speed-Overflow.
-	return auto_power_bonus() + auto_overflow_damage()
-
 func auto_damage_per_hit() -> int:
-	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Modul-Boni.
-	return damage_per_hit() + auto_hammer_bonus()
+	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Heavy-Hammer-Bonus.
+	return damage_per_hit() + auto_power_bonus()
 
 func auto_crit_every() -> int:
 	## Jeder N-te Auto-Hit wird zum Crit: Lv1=4, Lv2=3, Lv3=2, Lv4+=1 (jeder Hit); 0 = aus.
@@ -215,12 +207,12 @@ func momentum_multiplier(momentum: float) -> float:
 	return 1.0 + clampf(momentum, 0.0, MOMENTUM_MAX) * MOMENTUM_STEP
 
 func autoclicker_interval() -> float:
-	## Sekunden zwischen automatischen Treffern; sinkt pro Stufe bis 0,05 s (Lv 23/24).
-	## Ab Lv 24 bleibt das Tempo am Limit und jede weitere Stufe gibt +1 Auto-Schaden.
+	## Sekunden zwischen automatischen Treffern; sinkt endlos pro Stufe (kein Cap, kein MAX).
+	## Beispiel: Lv 23 = 0,0504 s, Lv 24 = 0,0429 s, Lv 25 = 0,0364 s, Lv 30 = 0,0161 s.
 	var lv := int(upgrades.get("autoclicker", 0))
 	if lv <= 0:
 		return 0.0
-	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(AUTOCLICKER_SPEEDUP, float(lv - 1)))
+	return maxf(AUTOCLICKER_INTERVAL_FLOOR, AUTOCLICKER_BASE_INTERVAL * pow(AUTOCLICKER_SPEEDUP, float(lv - 1)))
 
 func autoclicker_unlocked(crate_number: int = 1) -> bool:
 	## Auto-Hammer wird ab Kiste 6 im Shop freigeschaltet (hoechster Fortschritt zaehlt).
@@ -228,11 +220,19 @@ func autoclicker_unlocked(crate_number: int = 1) -> bool:
 
 # --- Idle-Automat (Auto-Cracker) ------------------------------------------
 
+func idle_progress_tier() -> int:
+	## Kisten-Tier des hoechsten bereits geknackten Levels (skaliert den Auto-Cracker-Wert).
+	var beaten := maxi(0, max_unlocked - 1)
+	if beaten <= 1:
+		return 0
+	return int(float(beaten - 1) / 5.0)
+
 func automat_crate_rate() -> float:
-	return float(idle.get("automat", 0)) * 0.5   # Kisten pro Minute
+	return float(idle.get("automat", 0)) * 1.0   # +1 Kiste/Min pro Stufe (statt 0.5)
 
 func crate_value() -> float:
-	return 10.0 * (1.0 + 0.25 * float(idle.get("value", 0)))
+	## Auto-Cracker-Wert: Grundwert (10 + 4×Kisten-Tier) × (1 + 0,5×Wert-Stufe).
+	return (10.0 + 4.0 * float(idle_progress_tier())) * (1.0 + 0.5 * float(idle.get("value", 0)))
 
 func offline_cap_hours() -> float:
 	return 2.0 + float(idle.get("offline", 0))

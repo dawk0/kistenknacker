@@ -28,6 +28,7 @@ func _init() -> void:
 	_test_idle_and_save()
 	_test_autoclicker()
 	_test_auto_hammer_modules()
+	_test_glitches()
 	_test_crate_styles()
 	print("TESTS %s (failures=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)
@@ -132,7 +133,7 @@ func _test_upgrades() -> void:
 	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer Lv 2 kaufbar")
 	check(gs.autoclicker_interval() < 1.8, "Auto-Hammer Lv 2 schneller")
 	gs.upgrades["autoclicker"] = 60
-	check(gs.autoclicker_interval() >= gs.AUTOCLICKER_MIN_INTERVAL, "Auto-Intervall gedeckelt")
+	check(gs.autoclicker_interval() > 0.0 and gs.autoclicker_interval() < 0.001, "Auto-Intervall sinkt endlos (Lv 60)")
 	check(gs.upgrade_price("autoclicker") > 25, "Auto-Hammer-Preis steigt")
 	check(not gs.buy_upgrade("gibtsnicht", 99), "Unbekannter Upgrade-Key schlaegt fehl")
 	gs.free()
@@ -196,8 +197,12 @@ func _test_idle_and_save() -> void:
 	check(is_equal_approx(gs.automat_crate_rate(), 0.0), "Idle: ohne Automat 0 Kisten/Min")
 	gs.idle["automat"] = 2
 	gs.idle["value"] = 2
-	check(is_equal_approx(gs.automat_crate_rate(), 1.0), "Idle: Automat Lv 2 => 1 Kiste/Min")
-	check(is_equal_approx(gs.crate_value(), 15.0), "Idle: Wert Lv 2 => 15 Splitters/Kiste")
+	check(is_equal_approx(gs.automat_crate_rate(), 2.0), "Idle: Automat Lv 2 => 2 Kisten/Min")
+	check(is_equal_approx(gs.crate_value(), 20.0), "Idle: Wert Lv 2 => 20 Splitters/Kiste (Tier 0)")
+	gs.max_unlocked = 100
+	check(gs.idle_progress_tier() == 19, "Idle: Kiste 100 => Progress-Tier 19")
+	check(is_equal_approx(gs.crate_value(), 172.0), "Idle: Wert skaliert mit Tier (Lv 2 @ Tier 19 => 172)")
+	gs.max_unlocked = 1
 	gs.idle["automat"] = 0
 	gs.idle["value"] = 0
 	check(gs.upgrade_price("automat") == 120, "Idle-Upgrade Preis Lv 0 = 120")
@@ -254,19 +259,22 @@ func _test_idle_and_save() -> void:
 func _test_auto_hammer_modules() -> void:
 	var gs = GameStateScript.new()
 	gs.save_path = "user://test_save.json"
-	# --- Speed: endlos, 0.05-s-Tempo-Limit, danach +1 Auto-Schaden pro Stufe ---
+	# --- Speed: wirklich endlos, kein 0.05-s-Cap; Intervall sinkt mit jeder Stufe ---
 	gs.upgrades["autoclicker"] = 23
-	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_BASE_INTERVAL * pow(gs.AUTOCLICKER_SPEEDUP, 22.0)), "Auto-Hammer Lv 23 am Speed-Limit (0.0504 s)")
+	var i23: float = gs.autoclicker_interval()
 	gs.upgrades["autoclicker"] = 24
-	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Auto-Hammer Lv 24 bei 0.05 s")
-	check(gs.auto_overflow_damage() == 1 and gs.auto_damage_per_hit() == gs.damage_per_hit() + 1, "Ab Lv 24: +1 Auto-Schaden pro Speed-Stufe")
+	var i24: float = gs.autoclicker_interval()
+	gs.upgrades["autoclicker"] = 25
+	var i25: float = gs.autoclicker_interval()
+	check(i23 > 0.045 and i23 < 0.055, "Auto-Hammer Lv 23: 0.0504 s")
+	check(i24 < i23 and i24 > 0.035, "Auto-Hammer Lv 24: 0.0429 s (schneller als Lv 23)")
+	check(i25 < i24 and i25 > 0.030, "Auto-Hammer Lv 25: 0.0364 s (weiter schneller)")
 	gs.splitters = gs.upgrade_price("autoclicker")
 	var lv_before_speed: int = gs.upgrade_level("autoclicker")
-	check(gs.buy_upgrade("autoclicker", 6) and gs.upgrade_level("autoclicker") == lv_before_speed + 1, "Auto-Hammer kaufbar ueber Lv 24 hinaus (kein MAX)")
-	check(gs.auto_overflow_damage() == 2 and gs.auto_hammer_bonus() == 2, "Lv 25: +2 Overflow-Schaden im Auto-Bonus")
+	check(gs.buy_upgrade("autoclicker", 6) and gs.upgrade_level("autoclicker") == lv_before_speed + 1, "Auto-Hammer endlos kaufbar (Lv 26)")
 	gs.upgrades["autoclicker"] = 60
-	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Speed bleibt am 0.05-s-Limit, Level zaehlt weiter")
-	check(gs.auto_overflow_damage() == 37, "Lv 60: +37 Overflow-Schaden (endlos)")
+	check(gs.autoclicker_interval() > 0.0 and gs.autoclicker_interval() < 0.001, "Lv 60: Intervall weiter gesunken, kein 0.05-s-Cap")
+	check(gs.auto_damage_per_hit() == gs.damage_per_hit(), "Speed gibt keinen versteckten Schadensbonus (nur Tempo)")
 	# --- Heavy Auto-Hammer ---
 	gs.upgrades["autoclicker"] = 0
 	gs.upgrades["auto_power"] = 0
@@ -308,6 +316,16 @@ func _test_auto_hammer_modules() -> void:
 	gs2.free()
 	gs.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_auto.json"))
+
+func _test_glitches() -> void:
+	check(is_equal_approx(LG.weirdness_for(10), 0.0), "Weirdness Kiste 10 = 0")
+	check(LG.weirdness_for(20) > 0.0 and LG.weirdness_for(20) < 0.2, "Weirdness Kiste 20 niedrig")
+	check(is_equal_approx(LG.weirdness_for(140), 1.0), "Weirdness ab Kiste 140 = 1")
+	check(is_equal_approx(LG.weirdness_for(190), 1.0), "Weirdness Kiste 190 bleibt 1")
+	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
+	check(bool(gs.settings.get("glitches", false)), "Visual-Glitch-Setting default an")
+	gs.free()
 
 func _test_crate_styles() -> void:
 	check(CrateLibraryScript.count() == 25, "25 Kisten-Modelle")

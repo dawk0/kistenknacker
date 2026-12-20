@@ -42,6 +42,7 @@ const FACES := [
 const GLINT_DURATION := 4.8
 const GLINT_FIRST_DELAY := 1.0
 const BASE_CAMERA_DIST := 5.8
+const AUTO_FX_INTERVAL := 0.18
 const ZOOM_MIN := 0.72
 const ZOOM_MAX := 1.9
 const ZOOM_STEP := 0.12
@@ -93,6 +94,8 @@ var _glint_anchor: Vector3 = Vector3.ZERO
 var _glint_radius: float = 0.45
 var _glint_time: float = 0.0
 var _glint_cooldown: float = GLINT_FIRST_DELAY
+var _auto_fx_cd: float = 0.0
+var _hit_labels: Array = []
 var _env: Environment
 var _key_light: DirectionalLight3D
 var _post_rect: ColorRect
@@ -412,6 +415,8 @@ func jolt(strength: float = 1.0) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _auto_fx_cd > 0.0:
+		_auto_fx_cd = maxf(0.0, _auto_fx_cd - delta)
 	if _camera != null and not is_equal_approx(_zoom, _zoom_target):
 		_zoom = lerpf(_zoom, _zoom_target, minf(1.0, delta * ZOOM_SMOOTH))
 		if absf(_zoom - _zoom_target) < 0.001:
@@ -581,12 +586,24 @@ func _clear_decals() -> void:
 			n.queue_free()
 	_crack_decals.clear()
 
-func _show_hit_label(p_local: Vector3, text: String, color: Color, big: bool) -> void:
+func _prune_hit_labels() -> void:
+	var alive: Array = []
+	for n in _hit_labels:
+		if n != null and is_instance_valid(n) and not (n as Node).is_queued_for_deletion():
+			alive.append(n)
+	_hit_labels = alive
+
+func _show_hit_label(p_local: Vector3, text: String, color: Color, big: bool, tiny: bool = false) -> void:
+	_prune_hit_labels()
+	while _hit_labels.size() >= 8:
+		var old: Node = _hit_labels.pop_front()
+		if old != null and is_instance_valid(old):
+			old.queue_free()
 	var l := Label3D.new()
 	l.text = text
 	l.font = _hint_font()
-	l.font_size = 96 if big else 76
-	l.pixel_size = 0.0036
+	l.font_size = 52 if tiny else (96 if big else 76)
+	l.pixel_size = 0.0028 if tiny else 0.0036
 	l.modulate = Color.WHITE
 	l.outline_modulate = color.darkened(0.25)
 	l.outline_size = 26
@@ -597,6 +614,7 @@ func _show_hit_label(p_local: Vector3, text: String, color: Color, big: bool) ->
 	l.outline_render_priority = 2
 	l.line_spacing = 0
 	_root.add_child(l)
+	_hit_labels.append(l)
 	var base_pos := p_local + Vector3(0, 0.24, 0)
 	l.position = base_pos
 	l.scale = Vector3.ONE * 0.35
@@ -746,20 +764,25 @@ func _strike_at(pos: Vector2, is_auto: bool) -> bool:
 
 func auto_hit(crit: bool = false, bonus_damage: int = 0, damage_mult: float = 1.0, crit_mult: int = 3) -> void:
 	## Auto-Hammer: trifft automatisch eine sichtbare Flaeche. Crit nur per Auto-Glint-Upgrade,
-	## bonus_damage kommt aus Heavy-Auto-Hammer + Speed-Overflow, damage_mult (0.5) von Twin Hammers,
-	## crit_mult skaliert den Auto-Crit-Schaden (endlos).
+	## bonus_damage aus Heavy-Auto-Hammer, damage_mult (0.5) von Twin Hammers, crit_mult skaliert Auto-Crit.
+	## Visuelle Effekte (Raycast-Surface-Snap, Decal, Label, Pop) sind auf AUTO_FX_INTERVAL gedrosselt,
+	## damit Lv-23+-Speed mit Twin-Hits nicht hunderte Labels/Raycasts pro Sekunde erzeugt.
 	if crate == null or _opened or _root == null:
 		return
-	var faces := _visible_faces()
-	var face: int = int(faces[randi() % faces.size()])
-	var n: Vector3 = FACES[face]["n"]
-	var sample := _face_sample_local(face, randi() % 2, randi() % 2)
-	var hit_local := _surface_point(sample, n)
+	var show_fx := _auto_fx_cd <= 0.0
+	var hit_local := Vector3.ZERO
+	if show_fx:
+		_auto_fx_cd = AUTO_FX_INTERVAL
+		var faces := _visible_faces()
+		var face: int = int(faces[randi() % faces.size()])
+		var n: Vector3 = FACES[face]["n"]
+		var sample := _face_sample_local(face, randi() % 2, randi() % 2)
+		hit_local = _surface_point(sample, n)
 	var base := maxi(1, int(round(float(maxi(1, auto_damage + bonus_damage)) * damage_mult)))
 	var dmg := base * (maxi(1, crit_mult) if crit else 1)
-	_apply_strike(hit_local, true, crit, dmg)
+	_apply_strike(hit_local, true, crit, dmg, show_fx)
 
-func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int) -> void:
+func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int, fx_allowed: bool = true) -> void:
 	if crate == null or _opened:
 		return
 	var res: Dictionary = crate.apply_hit(damage)
@@ -786,13 +809,20 @@ func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int) -
 		_explode()
 		struck.emit(info)
 		return
-	_add_crack_decal(hit_local, progress, crit)
-	jolt(0.62 if not crit else 1.25)
-	_pop(1.045 + (0.05 if crit else 0.0))
-	if crit:
-		_show_hit_label(hit_local, "CRIT! x3", Color(1.0, 0.82, 0.25), true)
-	else:
-		_show_hit_label(hit_local, "-%d" % damage, Color(1.0, 1.0, 1.0) if not is_auto else Color(0.82, 0.93, 1.0), false)
+	if fx_allowed:
+		_add_crack_decal(hit_local, progress, crit)
+		jolt(0.62 if not crit else 1.25)
+		_pop(1.045 + (0.05 if crit else 0.0))
+		if is_auto:
+			# Auto-Hammer: kleine 3D-Labels (die grossen Zahlen kommen als 2D-Floats vom GameScreen)
+			if crit:
+				_show_hit_label(hit_local, "CRIT! x3", Color(1.0, 0.82, 0.25), false, true)
+			else:
+				_show_hit_label(hit_local, "-%d" % damage, Color(0.82, 0.93, 1.0), false, true)
+		elif crit:
+			_show_hit_label(hit_local, "CRIT! x3", Color(1.0, 0.82, 0.25), true)
+		else:
+			_show_hit_label(hit_local, "-%d" % damage, Color(1.0, 1.0, 1.0), false)
 	struck.emit(info)
 
 func _slab_hit(o: Vector3, d: Vector3) -> float:

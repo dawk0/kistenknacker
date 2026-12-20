@@ -46,6 +46,12 @@ var _shop_open: bool = false
 var _auto_t: float = 0.0
 var _auto_swing: int = 0
 var _auto_crit_sfx_cd: float = 0.0
+var _auto_hit_sfx_cd: float = 0.0
+var _auto_crit_fx_cd: float = 0.0
+var _auto_ui_cd: float = 0.0
+var _auto_coin_pending: int = 0
+var _auto_coin_float_cd: float = 0.0
+var _weird_t: float = 0.0
 var _flash: ColorRect
 var _t: float = 0.0
 var _madness_active: bool = false
@@ -58,6 +64,10 @@ var _confetti_tex: ImageTexture
 var _shake_tw: Tween
 var _flash_tw: Tween
 var _hitstop_pending: bool = false
+var _fx_labels: Array = []
+var _glitch_layer: ColorRect
+var _glitch_mat: ShaderMaterial
+var _glitch_tw: Tween
 
 func _init(lvl: int) -> void:
 	crate_number = maxi(1, lvl)
@@ -68,6 +78,7 @@ func _ready() -> void:
 	_fx.z_index = 10
 	add_child(_fx)
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_setup_glitch_layer()
 	GameState.splitters_changed.connect(_on_balance_changed)
 	_shown_balance = float(GameState.splitters)
 	_balance_target = GameState.splitters
@@ -108,6 +119,18 @@ func _start_crate(lvl: int) -> void:
 	_chaos_t = 0.0
 	_auto_t = 0.0
 	_auto_swing = 0
+	_auto_hit_sfx_cd = 0.0
+	_auto_crit_fx_cd = 0.0
+	_auto_ui_cd = 0.0
+	_auto_coin_pending = 0
+	_auto_coin_float_cd = 0.0
+	_weird_t = 0.0
+	_fx_labels.clear()
+	if _glitch_tw != null and _glitch_tw.is_valid():
+		_glitch_tw.kill()
+	_glitch_tw = null
+	if _glitch_layer != null and is_instance_valid(_glitch_layer):
+		_glitch_layer.visible = false
 	_crate_gain = 0
 	_tap_gain = 0
 	_break_gain = 0
@@ -136,10 +159,11 @@ func _start_crate(lvl: int) -> void:
 		_show_tap_callout()
 	var interval := GameState.autoclicker_interval()
 	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number):
-		_auto_t = minf(interval * 0.6, 0.7)
+		_auto_t = interval * 0.4
 	_start_taunt()
 	_stage.modulate.a = 0.0
 	create_tween().tween_property(_stage, "modulate:a", 1.0, 0.14)
+	# Reine visuelle Glitch-Artefakte laufen im Late-Game ueber _process (keine Dialoge/Unterbrechungen).
 
 func _build_ui() -> void:
 	var ctype := str(data.get("type", "normal"))
@@ -350,30 +374,60 @@ func _process(delta: float) -> void:
 	_t += delta
 	if _auto_crit_sfx_cd > 0.0:
 		_auto_crit_sfx_cd = maxf(0.0, _auto_crit_sfx_cd - delta)
+	if _auto_hit_sfx_cd > 0.0:
+		_auto_hit_sfx_cd = maxf(0.0, _auto_hit_sfx_cd - delta)
+	if _auto_crit_fx_cd > 0.0:
+		_auto_crit_fx_cd = maxf(0.0, _auto_crit_fx_cd - delta)
+	if _auto_ui_cd > 0.0:
+		_auto_ui_cd = maxf(0.0, _auto_ui_cd - delta)
+	if _auto_coin_float_cd > 0.0:
+		_auto_coin_float_cd = maxf(0.0, _auto_coin_float_cd - delta)
+	if _auto_coin_pending > 0 and _auto_coin_float_cd <= 0.0 and not finished and not resolving and not _shop_open:
+		_auto_coin_float_cd = 0.16
+		_spawn_coin_float(_auto_coin_pending, false, true)
+		_auto_coin_pending = 0
 	_update_balance_display(delta)
 	_refresh_cash_btn()
 	_update_shop_ready()
 	_apply_damage_stats()
 	if data.is_empty() or finished or resolving or _shop_open:
 		return
-	# Auto-Hammer: trifft automatisch, halbe Splitters; Auto-Glint (jeder N-te Hit Crit),
-	# Heavy-Auto-Hammer (+Schaden) und Twin Hammers (Extra-Treffer mit 50 % Schaden).
+	# Auto-Hammer: endlose Geschwindigkeit (Intervall sinkt ohne Cap) -> Zeit-Akkumulator,
+	# ggf. mehrere Schwuenge pro Frame. Auto-Glint (jeder N-te Hit Crit), Heavy-Bonus, Twin-Hits.
 	var interval := GameState.autoclicker_interval()
 	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
-		_auto_t -= delta
-		if _auto_t <= 0.0:
-			_auto_t = interval
+		_auto_t += delta
+		var swings := 0
+		if _auto_t >= interval:
+			swings = int(floor(_auto_t / interval))
+			_auto_t -= float(swings) * interval
+		for s in swings:
+			if finished or resolving or _shop_open or crate3d == null or not is_instance_valid(crate3d) or crate3d._opened:
+				break
 			_auto_swing += 1
 			var every := GameState.auto_crit_every()
 			var is_crit := every > 0 and (_auto_swing % every == 0)
-			var bonus := GameState.auto_hammer_bonus()
+			var bonus := GameState.auto_power_bonus()
 			crate3d.auto_hit(is_crit, bonus, 1.0, GameState.auto_crit_mult())
-			if finished or resolving or _shop_open:
-				return
+			if finished or resolving or _shop_open or crate3d._opened:
+				break
 			for i in GameState.auto_twin_hits():
 				if crate3d == null or not is_instance_valid(crate3d) or crate3d._opened or finished or resolving or _shop_open:
 					break
 				crate3d.auto_hit(false, bonus, GameState.AUTO_TWIN_DAMAGE_MULT)
+	# Late-Game: rein visuelle Glitch-Artefakte (Chroma-Slices, UI-Zucken, kaputte Zahlen),
+	# Haeufigkeit und Staerke skalieren mit der Weirdness. Keine Dialoge, keine Unterbrechungen.
+	if bool(GameState.settings.get("glitches", true)) and not _reduce_motion():
+		var w := _weirdness()
+		if w > 0.10:
+			_weird_t -= delta
+			if _weird_t <= 0.0:
+				_weird_t = randf_range(0.6, 1.9) / (0.5 + w * 1.9)
+				if randf() < 0.25 + w * 0.62:
+					_glitch_burst(randf_range(0.05, 0.11 + 0.16 * w), 0.25 + 0.70 * w, randf_range(0.0, 1.0))
+					_jitter_ui_bit()
+					if w > 0.55 and randf() < (w - 0.35) * 0.55:
+						_spawn_weird_artifact()
 	# Momentum klingt langsam ab (kein harter Reset)
 	if momentum > 0.0:
 		momentum = maxf(0.0, momentum - GameState.MOMENTUM_DECAY * delta)
@@ -388,9 +442,10 @@ func _process(delta: float) -> void:
 func _on_balance_changed(total: int) -> void:
 	_balance_target = total
 	if _bal_label != null and is_instance_valid(_bal_label):
+		# Kein Tween-Spam bei schnellem Auto-Hammer: Popp nur starten, wenn gerade keiner laeuft.
+		if _bal_tw != null and _bal_tw.is_valid() and _bal_tw.is_running():
+			return
 		_bal_label.pivot_offset = _bal_label.size * 0.5
-		if _bal_tw != null and _bal_tw.is_valid():
-			_bal_tw.kill()
 		_bal_label.scale = Vector2(1.16, 1.16)
 		_bal_tw = create_tween()
 		_bal_tw.tween_property(_bal_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -492,11 +547,9 @@ func _on_struck(info: Dictionary) -> void:
 	_crate_gain += coins
 	_tap_gain += coins
 	GameState.add_splitters(coins)
-	# Sound: Pitch-Leiter je Momentum + leichte Zufallsvariation (kein identischer Klick-Sound)
+	# Sound: Pitch-Leiter je Momentum + leichte Zufallsvariation; Auto-Hits stark gedrosselt
 	var pitch: float = 0.9 + 0.08 * momentum + randf_range(-0.03, 0.03)
 	if crit:
-		# Eigener satter Crit-Sound (Sub-Thump + warmer Dur-Akkord statt hohem Ping).
-		# Auto-Crits sind bei hohem Tempo gedrosselt, damit sie nicht zum Sound-Spam werden.
 		if is_auto:
 			if _auto_crit_sfx_cd <= 0.0:
 				_auto_crit_sfx_cd = 0.28
@@ -504,27 +557,54 @@ func _on_struck(info: Dictionary) -> void:
 		else:
 			GameState.play_sfx("crit", 0.98 + 0.012 * momentum, -1.0)
 	else:
-		GameState.play_sfx("crack_hit", pitch * (0.85 if is_auto else 1.0), -7.0 if is_auto else -3.0)
-	_spawn_coin_float(coins, crit, is_auto)
-	if crit:
-		_spawn_crit_pop()
-	_update_crate_bar(progress)
-	_update_momentum_ui()
-	if not broken and _hint_label != null and is_instance_valid(_hint_label):
-		if crit:
-			_hint_label.text = Loc.t("crit_gain_fmt", [coins])
-		elif is_auto:
-			_hint_label.text = Loc.t("auto_gain_fmt", [coins])
+		if is_auto:
+			if _auto_hit_sfx_cd <= 0.0:
+				_auto_hit_sfx_cd = 0.09
+				GameState.play_sfx("crack_hit", pitch * 0.85, -7.0)
 		else:
-			_hint_label.text = Loc.t("hit_gain_fmt", [coins])
-	# Feedback-Budget: Routine = winzig; Crit = mittel; Explosion = groß
+			GameState.play_sfx("crack_hit", pitch, -3.0)
+	# Zahlen-Floats: manuelle Hits einzeln; Auto-Hammer gebuendelt (~6/s) und im Late-Game
+	# weiter ueber den Screen verteilt.
+	if is_auto:
+		_auto_coin_pending += coins
+		if _auto_coin_float_cd <= 0.0:
+			_auto_coin_float_cd = 0.16
+			_spawn_coin_float(_auto_coin_pending, false, true)
+			_auto_coin_pending = 0
+	else:
+		_spawn_coin_float(coins, crit, false)
+		if crit:
+			_spawn_crit_pop()
+	# UI nur bei manuellen Hits / Bruch oder ~20 Hz bei Auto-Hammer aktualisieren
+	var do_ui: bool = (not is_auto) or broken or (_auto_ui_cd <= 0.0)
+	if do_ui:
+		if is_auto:
+			_auto_ui_cd = 0.05
+		_update_crate_bar(progress)
+		_update_momentum_ui()
+		if not broken and _hint_label != null and is_instance_valid(_hint_label):
+			if crit:
+				_hint_label.text = Loc.t("crit_gain_fmt", [coins])
+			elif is_auto:
+				_hint_label.text = Loc.t("auto_gain_fmt", [coins])
+			else:
+				_hint_label.text = Loc.t("hit_gain_fmt", [coins])
+	# Feedback-Budget: manuelle Treffer voll, Auto-Hammer stark gedrosselt (Performance!)
 	if crit:
-		_flash_color(Color(1.0, 0.85, 0.3), 0.22, 0.22)
-		_shake(7.0, 0.18)
-		_hitstop(0.035)
-		_vibrate(18)
-		_spawn_confetti(_crate_screen_pos(), 26, 720.0)
-	elif not broken:
+		if is_auto:
+			if _auto_crit_fx_cd <= 0.0:
+				_auto_crit_fx_cd = 0.38
+				_flash_color(Color(1.0, 0.85, 0.3), 0.10, 0.14)
+				_shake(2.6, 0.09)
+				_spawn_confetti(_crate_screen_pos(), 8, 560.0)
+				_spawn_crit_pop()
+		else:
+			_flash_color(Color(1.0, 0.85, 0.3), 0.22, 0.22)
+			_shake(7.0, 0.18)
+			_hitstop(0.035)
+			_vibrate(18)
+			_spawn_confetti(_crate_screen_pos(), 26, 720.0)
+	elif not broken and not is_auto:
 		_flash_color(Color(1.0, 1.0, 1.0), 0.05, 0.10)
 		_shake(1.8, 0.06)
 		_spawn_confetti(_crate_screen_pos() + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0)), 5, 380.0)
@@ -749,6 +829,15 @@ func _get_confetti_tex() -> ImageTexture:
 	return _confetti_tex
 
 func _spawn_confetti(pos: Vector2, amount: int, speed: float) -> void:
+	if _fx == null or not is_instance_valid(_fx):
+		return
+	var active := 0
+	for ch in _fx.get_children():
+		if ch is CPUParticles2D:
+			active += 1
+	var cap := 4 if _reduce_motion() else 8
+	if active >= cap:
+		return
 	if _reduce_motion():
 		amount = maxi(1, int(float(amount) * 0.35))
 	var p := CPUParticles2D.new()
@@ -781,8 +870,39 @@ func _spawn_confetti(pos: Vector2, amount: int, speed: float) -> void:
 	kill.timeout.connect(p.queue_free)
 	kill.start()
 
+func _weirdness() -> float:
+	## 0 = fruehes Spiel, 1 = Late-Game (ab ~Kiste 140): Zahlen streuen weiter, UI/Artefakte werden wilder.
+	return LevelGenerator.weirdness_for(crate_number)
+
+func _float_spawn_pos(spread_scale: float = 1.0, vertical_bias: float = 0.0) -> Vector2:
+	## Spaetes Spiel: Zahlen/Marker ueber den ganzen Screen verteilt statt im Kisten-Zentrum.
+	var w := _weirdness()
+	var vp := size if size.x > 0.0 else Vector2(720.0, 1280.0)
+	var center := _crate_screen_pos()
+	var margin_x := 155.0
+	var min_y := 180.0
+	var max_y := vp.y - 270.0
+	if w <= 0.05:
+		return Vector2(clampf(center.x + randf_range(-70.0, 70.0), margin_x, vp.x - margin_x), clampf(center.y + randf_range(-30.0, 30.0) + vertical_bias, min_y, max_y))
+	var rx := lerpf(110.0, vp.x * 0.5 - margin_x, w) * spread_scale
+	var ry := lerpf(90.0, (max_y - min_y) * 0.48, w) * spread_scale
+	var p := center + Vector2(randf_range(-rx, rx), randf_range(-ry, ry) + vertical_bias)
+	if w > 0.25 and randf() < w * 0.38:
+		p = Vector2(randf_range(margin_x, vp.x - margin_x), randf_range(min_y, max_y))
+	return Vector2(clampf(p.x, margin_x, vp.x - margin_x), clampf(p.y, min_y, max_y))
+
+func _prune_fx_labels() -> void:
+	var alive: Array = []
+	for n in _fx_labels:
+		if n != null and is_instance_valid(n) and not (n as Node).is_queued_for_deletion():
+			alive.append(n)
+	_fx_labels = alive
+
 func _spawn_coin_float(amount: int, crit: bool, auto: bool) -> void:
 	if _fx == null or not is_instance_valid(_fx):
+		return
+	_prune_fx_labels()
+	if _fx_labels.size() >= 8:
 		return
 	var col := Color("ffe45e")
 	if crit:
@@ -793,24 +913,31 @@ func _spawn_coin_float(amount: int, crit: bool, auto: bool) -> void:
 	_thick_outline(l, 10)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx.add_child(l)
-	l.position = _crate_screen_pos() + Vector2(randf_range(-70.0, 70.0), randf_range(-30.0, 30.0))
+	_fx_labels.append(l)
+	l.size = Vector2(240, 52)
+	l.position = _float_spawn_pos(1.0, -20.0) - Vector2(120, 26)
 	var tw := l.create_tween().set_parallel(true)
 	tw.tween_property(l, "position:y", l.position.y - (100.0 if crit else 70.0), 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.3).set_delay(0.3)
 	tw.chain().tween_callback(l.queue_free)
 
 func _spawn_crit_pop() -> void:
-	## Großer 2D-CRIT!-Stempel über der Kiste (zufriedenstellendes Feedback bei Glint-Treffern).
+	## 2D-CRIT!-Stempel; im Late-Game weiter verteilt und staerker verkippt.
 	if _fx == null or not is_instance_valid(_fx):
 		return
-	var l := UIKit.display_label(Loc.t("crit_pop"), 54, Color("ffd23f"), HORIZONTAL_ALIGNMENT_CENTER)
-	_thick_outline(l, 14)
+	_prune_fx_labels()
+	if _fx_labels.size() >= 8:
+		return
+	var w := _weirdness()
+	var l := UIKit.display_label(Loc.t("crit_pop"), 46, Color("ffd23f"), HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(l, 12)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx.add_child(l)
-	l.size = Vector2(300, 76)
-	l.position = _crate_screen_pos() + Vector2(-150.0, -190.0)
-	l.pivot_offset = Vector2(150, 38)
-	l.rotation = deg_to_rad(-6.0)
+	_fx_labels.append(l)
+	l.size = Vector2(320, 70)
+	l.position = _float_spawn_pos(0.95, -40.0) - Vector2(160, 35)
+	l.pivot_offset = Vector2(160, 35)
+	l.rotation = deg_to_rad(randf_range(-6.0, 6.0) * (1.0 + w * 1.6))
 	l.scale = Vector2(0.55, 0.55)
 	var tw := l.create_tween().set_parallel(true)
 	tw.tween_property(l, "scale", Vector2(1.18, 1.18), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -842,3 +969,65 @@ func _mega_explosion() -> void:
 		tw.chain().tween_callback(box.queue_free)
 	for k in 3:
 		_spawn_confetti(Vector2(randf_range(120.0, 600.0), randf_range(260.0, 1040.0)), 30, 900.0)
+
+# --- Absichtliche Fake-Glitches / "Spiel kaputt"-Momente (harmlos, toggelbar) ---------
+
+func _setup_glitch_layer() -> void:
+	_glitch_layer = ColorRect.new()
+	_glitch_layer.color = Color.WHITE
+	_glitch_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_glitch_layer.z_index = 60
+	_glitch_layer.visible = false
+	add_child(_glitch_layer)
+	_glitch_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sh_path := "res://assets/shaders/glitch_overlay.gdshader"
+	if ResourceLoader.exists(sh_path):
+		var sh: Shader = load(sh_path)
+		if sh != null:
+			_glitch_mat = ShaderMaterial.new()
+			_glitch_mat.shader = sh
+			_glitch_layer.material = _glitch_mat
+
+func _glitch_burst(duration: float = 0.28, strength: float = 1.0, sd: float = 0.0) -> void:
+	if _glitch_layer == null or _glitch_mat == null or _reduce_motion():
+		return
+	if _glitch_tw != null and _glitch_tw.is_valid():
+		_glitch_tw.kill()
+	_glitch_layer.visible = true
+	_glitch_mat.set_shader_parameter("seed", sd)
+	_glitch_mat.set_shader_parameter("intensity", strength)
+	_glitch_tw = create_tween()
+	_glitch_tw.tween_method(func(v: float) -> void: _glitch_mat.set_shader_parameter("intensity", v), strength, 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_glitch_tw.tween_callback(func() -> void: _glitch_layer.visible = false)
+
+func _jitter_ui_bit() -> void:
+	var targets: Array = [_title_label, _next_label, _bal_label, _mom_label, _hint_label]
+	var t: Control = targets[randi() % targets.size()]
+	if t == null or not is_instance_valid(t):
+		return
+	var orig_rot := t.rotation
+	var tw := t.create_tween()
+	tw.tween_property(t, "rotation", deg_to_rad(randf_range(-9.0, 9.0)), 0.04)
+	tw.tween_interval(0.07)
+	tw.tween_property(t, "rotation", orig_rot, 0.05)
+
+func _spawn_weird_artifact() -> void:
+	## Late-Game-Artefakt: kaputte Zahlen/Begriffe flimmern ueber den Screen.
+	if _fx == null or not is_instance_valid(_fx):
+		return
+	_prune_fx_labels()
+	if _fx_labels.size() >= 8:
+		return
+	var texts := ["ERR", "NaN", "0x4F", "SEGFAULT", "NULL", "STACK?", "404", "OVERFLOW", "-9999", "???"]
+	var cols := [Color("ff5af0"), Color("5ae8ff"), Color("ffd23f"), Color("ffffff")]
+	var l := UIKit.display_label(str(texts[randi() % texts.size()]), randi_range(24, 38), cols[randi() % cols.size()], HORIZONTAL_ALIGNMENT_CENTER)
+	_thick_outline(l, 8)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx.add_child(l)
+	_fx_labels.append(l)
+	l.position = _float_spawn_pos(1.05, randf_range(-40.0, 40.0))
+	l.rotation = deg_to_rad(randf_range(-14.0, 14.0))
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y - 70.0, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.25).set_delay(0.5)
+	tw.chain().tween_callback(l.queue_free)

@@ -123,6 +123,15 @@ func _ready() -> void:
 		GameState.settings["vibration"] = on
 		GameState.save_now())
 	accv.add_child(vib_toggle)
+	var glitch_toggle := CheckButton.new()
+	glitch_toggle.text = Loc.t("glitches_toggle")
+	glitch_toggle.button_pressed = bool(GameState.settings.get("glitches", true))
+	glitch_toggle.add_theme_font_size_override("font_size", 26)
+	_style_check(glitch_toggle)
+	glitch_toggle.toggled.connect(func(on: bool) -> void:
+		GameState.settings["glitches"] = on
+		GameState.save_now())
+	accv.add_child(glitch_toggle)
 	# --- KI-Panel ---
 	var p := UIKit.panel(UIKit.PANEL, 22, 18)
 	c.add_child(p)

@@ -75,6 +75,15 @@ func _process(_delta: float) -> void:
 func _set_status(text: String) -> void:
 	_status.text = text
 
+func _fmt_interval(v: float) -> String:
+	if v >= 0.1:
+		return "%.2f s" % v
+	if v >= 0.01:
+		return "%.3f s" % v
+	if v >= 0.001:
+		return "%.4f s" % v
+	return "%.5f s" % v
+
 func _buy_upgrade(key: String) -> void:
 	if GameState.buy_upgrade(key, crate_number):
 		GameState.play_sfx("powerup", 1.05, -4.0)
@@ -132,7 +141,7 @@ func _rebuild() -> void:
 	av.add_child(UIKit.display_label(Loc.t("autoclicker_title"), 30, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_LEFT))
 	var desc_text := Loc.t("autoclicker_desc")
 	if lv > 0:
-		desc_text = Loc.t("autoclicker_desc_fmt", [GameState.autoclicker_interval(), lv])
+		desc_text = Loc.t("autoclicker_desc_fmt", [_fmt_interval(GameState.autoclicker_interval()), lv])
 	var desc := UIKit.label(desc_text, 22, UIKit.MUTED)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	av.add_child(desc)
@@ -141,12 +150,8 @@ func _rebuild() -> void:
 	av.add_child(arow)
 	if unlocked:
 		if lv > 0:
-			var stat_text: String
-			if lv >= GameState.AUTOCLICKER_SPEED_CAP_LEVEL:
-				stat_text = Loc.t("autoclicker_lv_dmg_fmt", [lv, GameState.autoclicker_interval()])
-			else:
-				var next_interval := maxf(GameState.AUTOCLICKER_MIN_INTERVAL, GameState.AUTOCLICKER_BASE_INTERVAL * pow(GameState.AUTOCLICKER_SPEEDUP, float(lv)))
-				stat_text = Loc.t("autoclicker_lv_fmt", [lv, next_interval])
+			var next_interval := maxf(GameState.AUTOCLICKER_INTERVAL_FLOOR, GameState.AUTOCLICKER_BASE_INTERVAL * pow(GameState.AUTOCLICKER_SPEEDUP, float(lv)))
+			var stat_text := Loc.t("autoclicker_lv_fmt", [lv, _fmt_interval(next_interval)])
 			var stat := UIKit.label(stat_text, 23, UIKit.TEXT)
 			stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			stat.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

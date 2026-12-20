@@ -67,6 +67,11 @@ static func break_coins(data: Dictionary, coin_mult: float) -> int:
 		base *= TNT_BREAK_MULT
 	return maxi(1, int(round(base)))
 
+static func weirdness_for(level: int) -> float:
+	## 0 = fruehes Spiel, 1 = Late-Game (ab Kiste ~140). Steuert rein grafische Glitch-Artefakte,
+	## Zahlen-Streuung und UI-Instabilitaet (keine Unterbrechungen).
+	return clampf(float(level - 10) / 130.0, 0.0, 1.0)
+
 static func next_milestone(level: int, autoclicker_unlock: int) -> Dictionary:
 	## Naechster Meilenstein nach `level`: Auto-Hammer, Spezialkiste oder Tier-Bump.
 	for l in range(level + 1, level + 40):
