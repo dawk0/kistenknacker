@@ -5,6 +5,7 @@ extends SceneTree
 const LG := preload("res://scripts/level_generator.gd")
 const CrackCrateScript := preload("res://scripts/crack_crate.gd")
 const GameStateScript := preload("res://scripts/game_state.gd")
+const CrateLibraryScript := preload("res://scripts/crate_library.gd")
 
 var fails: int = 0
 
@@ -26,6 +27,7 @@ func _init() -> void:
 	_test_progress_and_collection()
 	_test_idle_and_save()
 	_test_autoclicker()
+	_test_crate_styles()
 	print("TESTS %s (failures=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)
 
@@ -247,6 +249,18 @@ func _test_idle_and_save() -> void:
 	check(bool(gs3.settings.get("vibration", false)) and not bool(gs3.settings.get("reduce_motion", true)), "v1-Save: neue Settings-Defaults")
 	gs3.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_v1.json"))
+
+func _test_crate_styles() -> void:
+	check(CrateLibraryScript.count() == 25, "25 Kisten-Modelle")
+	check(CrateLibraryScript.style_for_index(0) == "default", "Present = Default-Stil")
+	check(CrateLibraryScript.style_for_index(2) == "realistic", "Wooden = Photo-Real")
+	check(CrateLibraryScript.style_for_index(4) == "comic", "Medic = Comic")
+	check(CrateLibraryScript.style_for_index(7) == "blueprint", "Safe = Blueprint")
+	check(CrateLibraryScript.style_for_index(9) == "pencil", "Cardboard = Pencil")
+	check(CrateLibraryScript.style_for_index(14) == "neon", "Neon = Neon")
+	check(CrateLibraryScript.style_for_index(15) == "pixel", "Toy Box = Pixel")
+	check(CrateLibraryScript.style_for_index(23) == "hologram", "Crystal = Hologram")
+	check(CrateLibraryScript.style_for_index(24) == "default", "Mystery = Default-Stil")
 
 func _test_autoclicker() -> void:
 	var gs = GameStateScript.new()

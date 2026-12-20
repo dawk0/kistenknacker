@@ -26,6 +26,10 @@ const TYPE_PALETTES := {
 	"fragile": {"rim": Color("7cf2ff")},
 	"tnt": {"rim": Color("ff5a3c")},
 }
+const STYLE_IDS := {
+	"default": 0, "comic": 1, "pencil": 2, "neon": 3, "pixel": 4,
+	"blueprint": 5, "realistic": 6, "hologram": 7,
+}
 const HINT_FONT := "res://assets/fonts/TitanOne-Regular.ttf"
 const FACES := [
 	{"n": Vector3(0, 0, 1), "r": Vector3(1, 0, 0), "u": Vector3(0, 1, 0)},    # 0 +Z
@@ -37,12 +41,19 @@ const FACES := [
 ]
 const GLINT_DURATION := 4.8
 const GLINT_FIRST_DELAY := 1.0
+const BASE_CAMERA_DIST := 5.8
+const ZOOM_MIN := 0.72
+const ZOOM_MAX := 1.9
+const ZOOM_STEP := 0.12
+const ZOOM_SMOOTH := 14.0
+static var remembered_zoom: float = 1.0
 
 static var _glint_tex: ImageTexture
 
 var crate: CrackCrate
 var model_index: int = 0
 var crate_type: String = "normal"
+var style: String = "default"
 var palette: Dictionary = PALETTES[0]
 var yaw: float = YAW
 var pitch: float = PITCH
@@ -63,6 +74,12 @@ var _pointer_index: int = 0
 var _last_pos: Vector2 = Vector2.ZERO
 var _yaw_vel: float = 0.0
 var _pitch_vel: float = 0.0
+var _zoom: float = 1.0
+var _zoom_target: float = 1.0
+var _touches: Dictionary = {}
+var _pinch_dist: float = 0.0
+var _pinch_zoom_start: float = 1.0
+var _pinch_active: bool = false
 var _madness: bool = false
 var _glow: OmniLight3D
 var _font: Font
@@ -76,6 +93,9 @@ var _glint_anchor: Vector3 = Vector3.ZERO
 var _glint_radius: float = 0.45
 var _glint_time: float = 0.0
 var _glint_cooldown: float = GLINT_FIRST_DELAY
+var _env: Environment
+var _key_light: DirectionalLight3D
+var _post_rect: ColorRect
 
 func _init(c: CrackCrate) -> void:
 	crate = c
@@ -92,14 +112,21 @@ func set_palette_index(i: int, ctype: String = "normal") -> void:
 	else:
 		palette = PALETTES[abs(i) % PALETTES.size()]
 
+func set_style(s: String) -> void:
+	## Grafischer Stil dieser Kiste: default, realistic, comic, pencil, neon, pixel, blueprint, hologram.
+	style = s if STYLE_IDS.has(s) else "default"
+
 func set_madness(on: bool) -> void:
 	## Madness-Modus: Regenbogen-Gluehen pulsiert (Kiste dreht sich NICHT von allein).
 	_madness = on
 
 func _ready() -> void:
+	_zoom = clampf(remembered_zoom, ZOOM_MIN, ZOOM_MAX)
+	_zoom_target = _zoom
 	_build_viewport()
 	_build_environment()
 	_build_model()
+	_apply_style()
 
 # --- Szenenaufbau ---------------------------------------------------------
 
@@ -118,12 +145,13 @@ func _build_viewport() -> void:
 	_container.add_child(_viewport)
 	_camera = Camera3D.new()
 	_camera.fov = 34.0
-	_camera.position = Vector3(0, 0, 5.8)
+	_camera.position = Vector3(0, 0, BASE_CAMERA_DIST / _zoom)
 	_camera.current = true
 	_viewport.add_child(_camera)
 
 func _build_environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1.0, 0.96, 1.0)
@@ -132,6 +160,7 @@ func _build_environment() -> void:
 	we.environment = env
 	_viewport.add_child(we)
 	var key := DirectionalLight3D.new()
+	_key_light = key
 	key.rotation_degrees = Vector3(-38, 30, 0)
 	key.light_energy = 1.15
 	key.light_color = Color(1.0, 0.97, 0.93)
@@ -225,6 +254,86 @@ func _collect_meshes(node: Node, xf: Transform3D, out: Array) -> void:
 	for ch in node.get_children():
 		_collect_meshes(ch, cur, out)
 
+func _apply_style() -> void:
+	## Wendet den grafischen Stil an: Post-Process-Shader + (bei realistic) PBR-Holz/Metall-Materialien.
+	if style == "default":
+		return
+	if style == "realistic":
+		# Kein Overlay: PBR-Holz/Metall + echte Schatten, Hintergrund bleibt der Candy-Gradient.
+		_apply_realistic_materials()
+		if _key_light != null:
+			_key_light.shadow_enabled = true
+			_key_light.shadow_blur = 1.5
+		if _env != null:
+			_env.ambient_light_energy = 0.35
+		return
+	# Stil-Panels: SubViewport mit Chroma-Key-Gruen als Hintergrund (nicht transparent),
+	# damit der Post-Shader Kiste und Hintergrund sicher trennt; das Panel ist deckend.
+	_viewport.transparent_bg = false
+	if _env != null:
+		_env.background_mode = Environment.BG_COLOR
+		_env.background_color = Color(0.0, 1.0, 0.0, 1.0)
+	_build_style_post()
+
+func _build_style_post() -> void:
+	var shader_path := "res://assets/shaders/crate_style.gdshader"
+	if not ResourceLoader.exists(shader_path):
+		return
+	var shader: Shader = load(shader_path)
+	if shader == null or _viewport == null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	_viewport.add_child(layer)
+	var rect := ColorRect.new()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.position = Vector2.ZERO
+	rect.size = Vector2(VIEW_SIZE, VIEW_SIZE)
+	rect.color = Color.WHITE
+	var sm := ShaderMaterial.new()
+	sm.shader = shader
+	sm.set_shader_parameter("style", int(STYLE_IDS.get(style, 0)))
+	sm.set_shader_parameter("resolution", Vector2(VIEW_SIZE, VIEW_SIZE))
+	rect.material = sm
+	layer.add_child(rect)
+	_post_rect = rect
+
+func _apply_realistic_materials() -> void:
+	var shader_path := "res://assets/shaders/realistic_material.gdshader"
+	if not ResourceLoader.exists(shader_path) or _root == null:
+		return
+	var shader: Shader = load(shader_path)
+	if shader == null:
+		return
+	var meshes: Array = []
+	_collect_mesh_instances(_root, meshes)
+	for item in meshes:
+		var mi: MeshInstance3D = item
+		if mi.mesh == null or mi.mesh.get_surface_count() <= 0:
+			continue
+		var src: Material = mi.mesh.surface_get_material(0)
+		var tint := Color(0.52, 0.31, 0.16)
+		var metal := false
+		if src is StandardMaterial3D:
+			var smat: StandardMaterial3D = src
+			tint = Color(smat.albedo_color.r, smat.albedo_color.g, smat.albedo_color.b)
+			metal = smat.metallic > 0.35 or String(src.resource_name).to_lower().contains("nail")
+		if metal:
+			tint = Color(0.62, 0.64, 0.68)
+		var sm := ShaderMaterial.new()
+		sm.shader = shader
+		sm.set_shader_parameter("tint", tint)
+		sm.set_shader_parameter("woodiness", 0.0 if metal else 1.0)
+		sm.set_shader_parameter("metallic", 1.0 if metal else 0.0)
+		sm.set_shader_parameter("roughness_base", 0.32 if metal else 0.58)
+		mi.material_override = sm
+
+func _collect_mesh_instances(node: Node, out: Array) -> void:
+	if node is MeshInstance3D:
+		out.append(node)
+	for ch in node.get_children():
+		_collect_mesh_instances(ch, out)
+
 func _hint_font() -> Font:
 	if _font == null:
 		if ResourceLoader.exists(HINT_FONT):
@@ -303,6 +412,11 @@ func jolt(strength: float = 1.0) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _camera != null and not is_equal_approx(_zoom, _zoom_target):
+		_zoom = lerpf(_zoom, _zoom_target, minf(1.0, delta * ZOOM_SMOOTH))
+		if absf(_zoom - _zoom_target) < 0.001:
+			_zoom = _zoom_target
+		_camera.position.z = BASE_CAMERA_DIST / _zoom
 	if not _opened:
 		if not _pressing:
 			yaw += _yaw_vel * delta
@@ -422,9 +536,9 @@ func _add_crack_decal(anchor_local: Vector3, progress: float, crit: bool) -> voi
 	if _root == null:
 		return
 	var stage := clampi(int(ceil(clampf(progress, 0.01, 1.0) * 3.0)), 1, 3)
-	var base_size := maxf(minf(_half.x, minf(_half.y, _half.z)) * 1.15, 0.42)
-	var sizes := [0.9, 1.25, 1.6]
-	var qs: float = base_size * float(sizes[stage - 1]) * (1.3 if crit else 1.0)
+	var base_size := maxf(minf(_half.x, minf(_half.y, _half.z)) * 1.18, 0.44)
+	var sizes := [0.95, 1.4, 1.85]
+	var qs: float = base_size * float(sizes[stage - 1]) * (1.25 if crit else 1.0)
 	var q := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(qs, qs)
@@ -434,7 +548,7 @@ func _add_crack_decal(anchor_local: Vector3, progress: float, crit: bool) -> voi
 	var tex_path := "res://assets/decals/crack_stage%d.png" % stage
 	if ResourceLoader.exists(tex_path):
 		mat.albedo_texture = load(tex_path)
-	mat.albedo_color = Color.WHITE if not crit else Color(1.0, 0.93, 0.6)
+	mat.albedo_color = Color.WHITE if not crit else Color(1.0, 0.95, 0.78)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.billboard_keep_scale = true
@@ -502,28 +616,73 @@ func _pop(amount: float) -> void:
 
 # --- Eingabe: Press = sofortiger Schlag, Drag = drehen (User) -------------
 
+func _set_zoom(target: float) -> void:
+	_zoom_target = clampf(target, ZOOM_MIN, ZOOM_MAX)
+	remembered_zoom = _zoom_target
+
+func _zoom_by(factor: float) -> void:
+	_set_zoom(_zoom_target * factor)
+
+func _touch_distance() -> float:
+	if _touches.size() < 2:
+		return 0.0
+	var pts: Array = _touches.values()
+	return (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMagnifyGesture:
+		# Trackpad-Pinch (Linux/macOS): factor > 1 = reinzoomen.
+		_zoom_by(float(event.factor))
+		accept_event()
+		return
 	if event is InputEventScreenTouch:
 		_touch_mode = true
 		if event.pressed:
-			if not _pressing:
-				_pointer_index = event.index
-				_pointer_down(event.position)
+			_touches[event.index] = event.position
+			if _touches.size() == 1:
+				if not _pressing:
+					_pointer_index = event.index
+					_pointer_down(event.position)
+			elif _touches.size() == 2:
+				# Zwei-Finger-Pinch: kein zweiter Schlag, erste Bewegung wird Zoom.
+				_pinch_active = true
+				_pinch_dist = _touch_distance()
+				_pinch_zoom_start = _zoom_target
 		else:
-			if _pressing and event.index == _pointer_index:
+			_touches.erase(event.index)
+			if _pinch_active:
+				if _touches.size() < 2:
+					_pinch_active = false
+					_pressing = false
+					if _touches.size() == 1:
+						_pointer_index = int(_touches.keys()[0])
+						_last_pos = _touches.values()[0]
+			elif _pressing and event.index == _pointer_index:
 				_pointer_up()
 	elif event is InputEventScreenDrag:
-		if _touch_mode and _pressing and event.index == _pointer_index:
+		if _touches.has(event.index):
+			_touches[event.index] = event.position
+		if _pinch_active and _touches.size() >= 2:
+			var d := _touch_distance()
+			if _pinch_dist > 0.001:
+				_set_zoom(_pinch_zoom_start * (d / _pinch_dist))
+		elif _touch_mode and _pressing and event.index == _pointer_index:
 			_pointer_move(event.position)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_touch_mode = false
-		if event.pressed:
-			if not _pressing:
-				_pointer_index = 0
-				_pointer_down(event.position)
-		else:
-			if _pressing and _pointer_index == 0:
-				_pointer_up()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if event.pressed:
+				_zoom_by(1.0 + ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 - ZOOM_STEP)
+			accept_event()
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_touch_mode = false
+			if event.pressed:
+				if not _pressing:
+					_pointer_index = 0
+					_pointer_down(event.position)
+			else:
+				if _pressing and _pointer_index == 0:
+					_pointer_up()
 	elif event is InputEventMouseMotion and not _touch_mode:
 		if _pressing and _pointer_index == 0:
 			_pointer_move(event.position)

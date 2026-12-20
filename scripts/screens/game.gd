@@ -12,6 +12,7 @@ signal toast_requested(text: String)
 
 var crate_number: int = 1
 var data: Dictionary = {}
+var crate_style: String = "default"
 var finished: bool = false
 var resolving: bool = false
 var crack: CrackCrate
@@ -47,6 +48,9 @@ var _flash: ColorRect
 var _t: float = 0.0
 var _madness_active: bool = false
 var _crate_gain: int = 0
+var _tap_gain: int = 0
+var _break_gain: int = 0
+var _bonus_gain: int = 0
 var _chaos_t: float = 0.0
 var _confetti_tex: ImageTexture
 var _shake_tw: Tween
@@ -102,6 +106,9 @@ func _start_crate(lvl: int) -> void:
 	_chaos_t = 0.0
 	_auto_t = 0.0
 	_crate_gain = 0
+	_tap_gain = 0
+	_break_gain = 0
+	_bonus_gain = 0
 	_cash_shown = -1
 	_shop_ready = false
 	_balance_target = GameState.splitters
@@ -110,6 +117,7 @@ func _start_crate(lvl: int) -> void:
 		_bal_tw.kill()
 	_bal_tw = null
 	data = LevelGenerator.generate(crate_number)
+	crate_style = CrateLibrary.style_for_index(CrateLibrary.index_for_level(crate_number))
 	crack = CrackCrate.new()
 	crack.setup(data)
 	if coach != null and is_instance_valid(coach):
@@ -210,6 +218,7 @@ func _build_ui() -> void:
 	v.add_child(center)
 	crate3d = Crate3DView.new(crack)
 	crate3d.set_palette_index(crate_number, ctype)
+	crate3d.set_style(crate_style)
 	crate3d.set_madness(_madness_active)
 	crate3d.struck.connect(_on_struck)
 	crate3d.glint_appeared.connect(_on_glint_appeared)
@@ -257,8 +266,13 @@ func _build_ui() -> void:
 
 func _title_text() -> String:
 	var t := str(data.get("type", "normal"))
+	var style_name := "" if crate_style == "default" else Loc.t("style_" + crate_style)
 	if t == "normal":
+		if style_name != "":
+			return Loc.t("crate_style_fmt", [crate_number, style_name])
 		return Loc.t("crate", [crate_number])
+	if style_name != "":
+		return Loc.t("crate_type_style_fmt", [crate_number, Loc.t("type_" + t), style_name])
 	return Loc.t("crate_typed_fmt", [crate_number, Loc.t("type_" + t)])
 
 func _title_color() -> Color:
@@ -269,6 +283,21 @@ func _title_color() -> Color:
 			return Color("1bb7ea")
 		"tnt":
 			return Color("ff3b30")
+	match crate_style:
+		"realistic":
+			return Color("b86b2e")
+		"comic":
+			return Color("ff2e3e")
+		"pencil":
+			return Color("4a4a58")
+		"neon":
+			return Color("00c8ff")
+		"pixel":
+			return Color("1fae62")
+		"blueprint":
+			return Color("1b6fd6")
+		"hologram":
+			return Color("b95cff")
 	return Color("ff2e8a")
 
 func _apply_damage_stats() -> void:
@@ -447,6 +476,7 @@ func _on_struck(info: Dictionary) -> void:
 	var mult: float = GameState.momentum_multiplier(momentum)
 	var coins: int = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, crit, is_auto)
 	_crate_gain += coins
+	_tap_gain += coins
 	GameState.add_splitters(coins)
 	# Sound: Pitch-Leiter je Momentum + leichte Zufallsvariation (kein identischer Klick-Sound)
 	var pitch: float = 0.9 + 0.08 * momentum + randf_range(-0.03, 0.03)
@@ -519,6 +549,7 @@ func _on_crate_broken() -> void:
 	var ctype := str(data.get("type", "normal"))
 	var bonus: int = LevelGenerator.break_coins(data, GameState.coin_multiplier())
 	_crate_gain += bonus
+	_break_gain += bonus
 	GameState.add_splitters(bonus)
 	var model_index := CrateLibrary.index_for_level(crate_number)
 	var is_new := not GameState.collected.has(model_index)
@@ -531,6 +562,7 @@ func _on_crate_broken() -> void:
 			coll_bonus += 100
 			collection_complete = true
 		_crate_gain += coll_bonus
+		_bonus_gain += coll_bonus
 		GameState.add_splitters(coll_bonus)
 	var next_tier := LevelGenerator.tier_for(crate_number + 1)
 	var tier_up := next_tier > int(data.get("tier", 0))
@@ -601,9 +633,13 @@ func _celebrate(ctype: String, total_gain: int, mega: bool, is_new: bool = false
 		var al := UIKit.display_label(Loc.t("all_exploded"), 32, Color.WHITE)
 		_thick_outline(al, 11)
 		v.add_child(al)
-	var gl := UIKit.display_label(Loc.t("splitters_gain", [total_gain]), 46, Color("8dffbf"))
+	var gl := UIKit.display_label(Loc.t("crate_total_fmt", [total_gain]), 44, Color("8dffbf"))
 	_thick_outline(gl, 14)
 	v.add_child(gl)
+	var breakdown_text: String = Loc.t("crate_breakdown_bonus_fmt", [_tap_gain, _break_gain, _bonus_gain]) if _bonus_gain > 0 else Loc.t("crate_breakdown_fmt", [_tap_gain, _break_gain])
+	var bl := UIKit.display_label(breakdown_text, 24, Color.WHITE)
+	_thick_outline(bl, 8)
+	v.add_child(bl)
 	layer.modulate.a = 0.0
 	var tw := layer.create_tween()
 	tw.tween_property(layer, "modulate:a", 1.0, 0.08)

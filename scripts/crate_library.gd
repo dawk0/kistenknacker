@@ -4,6 +4,18 @@ extends RefCounted
 
 const DIR := "res://assets/crates/"
 const MODEL_COUNT := 25
+## Special graphical styles per model name (default = candy/glossy).
+## Stil-Kisten: Kiste 3 (wooden/realistic), 5 (medic/comic), 8 (safe/blueprint), 10 (cardboard/pencil),
+## 15 (neon), 16 (toy_box/pixel), 24 (crystal/hologram; zugleich fragile).
+const STYLES := {
+	"wooden": "realistic",
+	"medic": "comic",
+	"cardboard": "pencil",
+	"neon": "neon",
+	"toy_box": "pixel",
+	"safe": "blueprint",
+	"crystal": "hologram",
+}
 
 static var _scenes: Dictionary = {}
 static var _names: Array = []
@@ -50,6 +62,10 @@ static func scene_for(idx: int) -> PackedScene:
 		sc = load(path) as PackedScene
 	_scenes[i] = sc
 	return sc
+
+static func style_for_index(idx: int) -> String:
+	_ensure()
+	return str(STYLES.get(name_of(idx), "default"))
 
 static func index_for_level(level: int) -> int:
 	## Deterministisch sequenziell durch alle 25 Modelle: Kiste 1 = present, 2 = santa,

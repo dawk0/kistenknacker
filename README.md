@@ -14,9 +14,17 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 |---|---|---|---|---|
 | ![Crit](docs/screenshots/crit.png) | ![Explosion](docs/screenshots/explode.png) | ![Madness](docs/screenshots/madness.png) | ![Shop](docs/screenshots/shop.png) | ![Shop gesperrt](docs/screenshots/shop_locked.png) |
 
-| Einstellungen (EN default, Accessibility) |
-|---|
-| ![Settings](docs/screenshots/settings.png) |
+| Einstellungen (EN default, Accessibility) | Kisten-Übersicht (`CRATE TOTAL` + Taps/Break/Bonus) | Zoom (Mausrad/Pinch) |
+|---|---|---|
+| ![Settings](docs/screenshots/settings.png) | ![Kisten-Übersicht](docs/screenshots/crack_total.png) | ![Zoom](docs/screenshots/zoom.png) |
+
+| Stile: Photo Real (Kiste 3) | Comic (5) | Bleistift (10) | Blueprint (8) |
+|---|---|---|---|
+| ![Photo Real](docs/screenshots/style_realistic.png) | ![Comic](docs/screenshots/style_comic.png) | ![Bleistift](docs/screenshots/style_pencil.png) | ![Blueprint](docs/screenshots/style_blueprint.png) |
+
+| Pixel (16) | Neon (15) | Hologramm (24) |
+|---|---|---|
+| ![Pixel](docs/screenshots/style_pixel.png) | ![Neon](docs/screenshots/style_neon.png) | ![Hologramm](docs/screenshots/style_hologram.png) |
 
 ## Spielprinzip — Hammer-Clicker (Version A')
 
@@ -31,7 +39,17 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
   - **TNT** (jede 11. Kiste): **2× Bruch-Bonus** + Kettenexplosion/„TNT CHAIN!".
 - **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Der Auto-Hammer kann keine Crits auslösen.
 - **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset) und **bleibt beim Kistenwechsel erhalten** (Carry-over: die nächste Kiste startet mit dem aufgebauten Momentum bzw. Madness-Zustand). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
-- **Splitters rollen hoch:** Der Kontostand springt nicht, sondern tickt animiert zum Zielwert hoch und poppt bei jedem Einkommen; Routine-Hits, Crit-Pop (`CRIT! ×3`-Stempel in 2D) und Brüche staffeln das Feedback.
+- **Splitters rollen hoch:** Der Kontostand springt nicht, sondern tickt animiert zum Zielwert hoch und poppt bei jedem Einkommen; Routine-Hits, Crit-Pop (`CRIT! ×3`-Stempel in 2D) und Brüche staffeln das Feedback. Die Feier zeigt eindeutig **`CRATE TOTAL +N`** und schlüsselt die Kiste auf: **`+X taps · +Y break`** (bei erstmaligem Modell zusätzlich `· +Z bonus`). Jeder Tap/Break/Bonus wird sofort gutgeschrieben; das Overlay ist die Summe der ganzen Kiste.
+- **Grafische Stile (7 Stil-Kisten im 25er-Set):**
+  - **Photo Real** (Kiste 3, `wooden`): PBR-Holz-Shader mit prozeduraler Maserung/Knoten, metallische Nägel, echte Schatten — bleibt transparent über dem Candy-Gradient.
+  - **Comic** (Kiste 5, `medic`): Halbton-Gelb mit Speed-Rays, 4-Stufen-Posterisierung, Halbton-Punkte, dicke Indigo-Ink-Outlines, Panel-Rahmen.
+  - **Bleistift** (Kiste 10, `cardboard`): Skizzenpapier, Graphit, diagonale Schraffur, Papierkorn, dunkle Skizzenkanten, Rahmen.
+  - **Blueprint** (Kiste 8, `safe`): dunkles Blueprint-Panel mit Raster, Cyan-Linien/Füllung und Rahmen.
+  - **Neon** (Kiste 15, `neon`): Synthwave-Panel, RGB-Split, Bloom-Glow, Scanlines, Cyan/Pink-Rahmen.
+  - **Pixel** (Kiste 16, `toy_box`): 132er-Raster, 5-Stufen-Palette, Sunset-Sky mit Sternen, Pixel-Boden, harte Outline-Zellen.
+  - **Hologramm** (Kiste 24, `crystal`; zugleich fragile): Sternenfeld, Regenbogen-Irideszenz, Scanlines, Glow-Kanten.
+  - Alle übrigen Kisten bleiben im Candy-Glanz-Look. Stil-Kisten heißen im HUD `CRATE N · <STIL>` (bei Spezialtyp `· <TYP> · <STIL>`); Technik: `CrateLibrary.STYLES/style_for_index()`, `assets/shaders/crate_style.gdshader` (Post-Process mit Chroma-Key-Trennung für die thematischen Karten) und `assets/shaders/realistic_material.gdshader` (Holz/Metall).
+- **Zoom:** Mausrad (Schritt ×1,12), Trackpad-Pinch (`InputEventMagnifyGesture`) und Zwei-Finger-Pinch auf Touch zoomen die Kiste stufenlos zwischen **0,72× und 1,9×** (Kamera z = 5,8 / Zoom, weich nachgeführt, `Crate3DView._zoom`). Der Zoom bleibt über Kisten erhalten (`remembered_zoom`), Pinch löst keine Extra-Hits aus, Ziehen mit einem Finger rotiert weiter; Mausrad/Pinch ändern nicht die Rotation. Hinweiszeile nennt „scroll/pinch to zoom".
 - **Sammlungs-Bonus & Entdeckung:** Jede erstmals geknackte Kisten-Art (25er-Set) bringt sofort `+10 + 2 × Tier` Splitters extra und eine `NEW CRATE: <NAME>!`-Zeile in der Feier; die 25. Kiste gibt `+100` und `COLLECTION COMPLETE! 25/25`. Tier-Bumps (alle 5 Kisten) zeigen `TIER N UNLOCKED!`.
 - **Idle-Kasse im HUD:** Sobald der Auto-Cracker etwas in die Kasse gesammelt hat, erscheint über dem SHOP-Button ein goldener `COLLECT ◆ N`-Button — Einsammeln ohne Shop zu öffnen (zusätzlich zum COLLECT im Shop). Offline-Gewinn wird beim Start als Toast gemeldet.
 - **Shop-Bereitschaft:** Sobald mindestens ein Upgrade bezahlbar ist, wechselt der SHOP-Button zu `SHOP · BUY!` (billigstes verfügbares Upgrade wird geprüft).
@@ -71,8 +89,8 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 
 ## Crack-Decals & Glint
 
-- `tools/textures/build_crack_decals.py` erzeugt `assets/decals/crack_stage{1,2,3}.png` (192×192, transparent: dunkle Outline, gelber Riss, heller Kern, Abzweige/Splitter wachsen mit der Stufe).
-- `Crate3DView._add_crack_decal()` setzt pro Tap ein kamerazugewandtes Billboard-Decal (Stufe nach Schadensfortschritt, Crit 1,3× größer) an den echten Physik-Trefferpunkt; `_update_billboards()` hält es leicht in Kamerarichtung vor der Oberfläche, tiefengetestet. Max. 7 Decals.
+- `tools/textures/build_crack_decals.py` erzeugt `assets/decals/crack_stage{1,2,3}.png` (**512×512**, 3× Supersampling, transparent): spitze, spinnennetzartige Risse mit Indigo-Tiefe (`#22073a`), Neon-Cyan-Körper (`#46e7ff`), weißem Glutkern, weichem Cyan-Glow und Splitter-Chips. Stufe 1 = Impact-Stern (5 Hauptrisse), Stufe 2 = Netz (7 + Querverbindungen), Stufe 3 = Shatter (9 + Netz + Splitter).
+- `Crate3DView._add_crack_decal()` setzt pro Tap ein kamerazugewandtes Billboard-Decal (Stufe nach Schadensfortschritt, Crit 1,25× größer; Weltgröße `0,95/1,40/1,85 × 1,18 × min(half)`) an den echten Physik-Trefferpunkt; `_update_billboards()` hält es leicht in Kamerarichtung vor der Oberfläche, tiefengetestet. Max. 7 Decals.
 - Der goldene Glint ist ein prozedural gezeichneter 4-Zack-Stern (`Sprite3D`, Billboard, additive Goldfarbe), gespawnt auf der zugewandten Fläche per Raycast-Surface-Snap; 4,8 s sichtbar, ~3–4,5 s Cooldown, Trefferradius `max(0,30, min(half) × 0,55)`.
 
 ## Toolchain (CachyOS, user-space installiert)
@@ -94,7 +112,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 ```bash
 cd ~/Projekte/Kistenknacker
 
-# Logik-Tests (headless, 100 Checks)
+# Logik-Tests (headless, 110 Checks)
 ~/.local/bin/godot --headless --path . -s res://tests/test_core.gd
 
 # Import / Parse-Check
@@ -118,7 +136,7 @@ Android-Gerät/Emulator:
 
 ## Steuerung
 
-- **Kiste:** Press/Tap = sofortiger Hammerschlag (jeder Treffer zählt). Ziehen = im 3D-Raum drehen (nur User, kein Autospin). Goldenen Glint treffen = 3× Schaden + 3× Splitters.
+- **Kiste:** Press/Tap = sofortiger Hammerschlag (jeder Treffer zählt). Ziehen = im 3D-Raum drehen (nur User, kein Autospin). Goldenen Glint treffen = 3× Schaden + 3× Splitters. **Mausrad / Trackpad-Pinch / Zwei-Finger-Pinch** = zoomen (0,72×–1,9×, bleibt über Kisten erhalten).
 - **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer (ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT. Ist etwas bezahlbar, zeigt der Button `SHOP · BUY!`; die Idle-Kasse lässt sich zusätzlich direkt über `COLLECT ◆ N` über dem Button einsammeln.
 - **AI TIP:** holt einen Tipp vom optionalen LLM-Coach (Offline-Fallback eingebaut).
 - **Settings:** Englisch (Default) / Deutsch; Musik global an/aus; Soundeffekte; *Accessibility*: Reduce motion (kein Shake/Hitstop, weniger Partikel) und Vibration; KI-Coach; Reset.
@@ -133,7 +151,8 @@ assets/logo_mascot.png        offizielles Maskottchen-Logo (transparent, 1024px)
 assets/icon_512.png, icon.ico App-/Projekt-/Windows-Icon
 assets/launcher_icons/*.png   Android-Launcher-Icons (main 192, adaptive foreground/background 432)
 assets/crates/*.glb           25 Blender-Kisten-Modelle + manifest.json (generiert)
-assets/decals/crack_stage*.png Crack-Decals Stufe 1–3 (generiert)
+assets/decals/crack_stage*.png Crack-Decals Stufe 1–3 (generiert, 512×512 Neon-Spinnennetz)
+assets/shaders/               crate_style.gdshader (Comic/Pencil/Pixel/Neon/Blueprint/Holo-Panels), realistic_material.gdshader (PBR-Holz/Metall)
 assets/music/menu_loop.ogg    Menü-Musik (CC0, MintoDog — "Neon sign Circuit [Remake]", 145 BPM)
 assets/sfx/*.wav              Soundeffekte (crack_hit, crack, win, powerup, tap, click)
 assets/fonts/                 Titan One, Varela Round (OFL) + DejaVu Sans (Fallback)
@@ -142,8 +161,8 @@ scripts/
   level_generator.gd          Kisten-Generator: Tier (alle 5), HP (×1,36, Kiste 1 = 3), fragile (6)/golden (7)/tnt (11), Hit-/Break-Coins, nächster Meilenstein
   crack_crate.gd              Kisten-Zustand: hp_max/hp/damage_done/broken, apply_hit(damage) -> {broken, hp, hp_max, damage_done, progress}
   llm_coach.gd                optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip, offline Fallback)
-  crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer + display_name für Sammlung/Feier
-  crate3d_view.gd             3D-Kiste: Press=sofortiger Physik-Raycast-Hit (Fallback AABB-Slab), Drag-Rotation nur User (Trägheit, kein Autospin), Crack-Decal-Billboards an Tap-Punkten, Gold-Glint (Spawn/Despawn/Trefferradius/Crit), Labels, Jolt, Pop, Auto-Hit, Explode in Modellteile, Madness-Glow
+  crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer + display_name für Sammlung/Feier + STYLES/style_for_index (7 grafische Stil-Kisten)
+  crate3d_view.gd             3D-Kiste: Press=sofortiger Physik-Raycast-Hit (Fallback AABB-Slab), Drag-Rotation nur User (Trägheit, kein Autospin), Zoom (Mausrad/Magnify/Pinch, remembered_zoom), Crack-Decal-Billboards an Tap-Punkten, Gold-Glint (Spawn/Despawn/Trefferradius/Crit), Labels, Jolt, Pop, Auto-Hit, Explode in Modellteile, Madness-Glow, Stil-Shader + realistische PBR-Materialien/Schatten (_apply_style)
   shop_panel.gd               In-Game-Shop-Overlay: Hammer, Feinere Späne, Auto-Hammer (Unlock Kiste 6), Auto-Cracker/Idle, pausiert das Spiel
   loc.gd                      Lokalisierung EN (default) / DE — alle UI-Strings über Loc.t(key[, args])
   menu3d.gd                   MenuCrateField: Candy-Gradient + 3D-Kisten/Kugeln, Explosionen & Chaos nach Fortschritt
@@ -155,9 +174,9 @@ tools/
   blender/build_crates.py     Blender-Generator für die 25 Kisten-Modelle (GLB-Export)
   logo/source.png             Original-Maskottchen-Logo (2048², weißer Hintergrund)
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
-  textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3
+  textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3 (512², Neon-Spinnennetz, 3× SSAA)
   sfx/build_sfx.py            Synthese von crack_hit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (100 Checks)
+tests/test_core.gd            Headless-Tests (110 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 

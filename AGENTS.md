@@ -45,9 +45,24 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
   Logo nicht umfärben/„stylen", kein Shader darauf (Nutzer hat frühere Eigen-Logos abgelehnt). Icon-Pfade sind in
   `project.godot` (`config/icon`) und `export_presets.cfg` (Windows `application/icon`, Android `launcher_icons/*`) verdrahtet.
 - **Crack-Decals (Stufe 1–3):** `assets/decals/crack_stage{1,2,3}.png` aus `tools/textures/build_crack_decals.py`
-  (192², transparent: Outline #3d0d5c, Gelb #ffd24a, Kern #fff7bf). `Crate3DView._add_crack_decal()` setzt sie als
-  kamerazugewandte Billboards an den echten Tap-/Raycast-Punkt (Stufe nach Schadensfortschritt, Crit 1,3×), max. 7;
-  `_update_billboards()` hält sie pro Frame leicht in Kamerarichtung vor der Oberfläche (tiefengetestet).
+  (512², 3× SSAA, transparent: spitz zulaufende Spinnennetz-Risse — Ink #22073a, Neon-Cyan #46e7ff, weißer Kern, weicher Glow,
+  Splitter-Chips; Stufe 1 5 Hauptrisse, Stufe 2 + Abzweige/Netz, Stufe 3 Shatter). `Crate3DView._add_crack_decal()` setzt sie als
+  kamerazugewandte Billboards an den echten Tap-/Raycast-Punkt (Stufe nach Schadensfortschritt, Crit 1,25×, Größen 0,95/1,40/1,85),
+  max. 7; `_update_billboards()` hält sie pro Frame leicht in Kamerarichtung vor der Oberfläche (tiefengetestet). Crit tintet leicht warm.
+- **Grafische Stile:** `CrateLibrary.STYLES` + `style_for_index(idx)` ordnet 7 Modellen feste Stile zu: wooden→realistic (Kiste 3),
+  medic→comic (5), safe→blueprint (8), cardboard→pencil (10), neon→neon (15), toy_box→pixel (16), crystal→hologram (24, zugleich fragile).
+  `game.gd` liest `crate_style`, zeigt `CRATE N · <STIL>` (`crate_style_fmt`/`crate_type_style_fmt`, Farben in `_title_color`) und ruft
+  `crate3d.set_style()` **vor** `add_child`. `Crate3DView._apply_style()`:
+  - `realistic`: PBR-Materialien via `assets/shaders/realistic_material.gdshader` (Holz-Triplanar-Fasern, Nägel metallisch), Key-Light-Schatten,
+    Ambient 0.35 — **kein** Post-Overlay, Hintergrund bleibt transparent (Candy-Gradient).
+  - Übrige Stile: `_viewport.transparent_bg = false` + `Environment.BG_COLOR` rein grün als Chroma-Key + `CanvasLayer(10)/ColorRect(660²)`
+    mit `assets/shaders/crate_style.gdshader`; Shader erkennt Kiste per `obj_mask` (Distanz zu Grün) und rendert ein **deckendes thematisches
+    Panel** (Comic-Gelb-Halftone, Papier, Pixel-Sky, Synthwave-Neon, Blueprint, Holo-Sternenfeld). Wichtig: Shader-Helfer bekommen `uv`
+    als Parameter (SCREEN_UV ist nur in `fragment()` gültig); Post-Effekte nie auf transparentem Hintergrund erwarten.
+  - Keinen grünen Stil auf Modelle mit grünen Materialien legen (Key-Konflikt).
+- **Zoom:** `Crate3DView`: `BASE_CAMERA_DIST / _zoom` (0.72–1.9, weich via `_zoom_target`), Mausrad (`ZOOM_STEP 0.12`),
+  `InputEventMagnifyGesture`, Zwei-Finger-Pinch über `_touches`/`_pinch_*` (zweiter Finger löst keinen Hit aus), `remembered_zoom` statisch.
+  `accept_event()` bei Rad/Geste; Pinch-Ende setzt `_pressing=false` und übernimmt den Restfinger ohne Extra-Hit.
 - **Impact-Sound:** `assets/sfx/crack_hit.wav` aus `tools/sfx/build_sfx.py` (Rest der SFX ist statisch:
   `crack`, `win`, `powerup`, `tap`, `click`).
 
@@ -55,7 +70,7 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
 ```bash
 cd ~/Projekte/Kistenknacker
 ~/.local/bin/godot --headless --import .          # Import-Fehler/Script-Parse-Fehler
-~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (100 Checks)
+~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (110 Checks)
 ~/.local/bin/godot --headless --path . --export-release "Linux" "$PWD/build/linux/Kistenknacker.x86_64"
 ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/Kistenknacker.exe"
 ~/.local/bin/godot --headless --path . --export-debug "Android" "$PWD/build/android/Kistenknacker-debug.apk"
@@ -84,6 +99,9 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   `_update_balance_display()` animiert hoch (Ziel aus `splitters_changed`), `_bal_label` poppt; Crit zeigt 2D-`CRIT! ×3`-Pop.
   `_on_crate_broken` gibt für jede erstmals geknackte Kisten-Art Sammlungsbonus (`10+2×tier`, 25. +100) und feiert
   `NEW CRATE: <NAME>!` / `COLLECTION COMPLETE!` / `TIER N UNLOCKED!`. Erste Kiste bringt inkl. Bonus ~19 Splitters.
+- **Kisten-Übersicht:** `game.gd` akkumuliert `_crate_gain`, `_tap_gain`, `_break_gain`, `_bonus_gain` (alle in `_start_crate` auf 0).
+  Celebrate zeigt `CRATE TOTAL +N` (`crate_total_fmt`) + Aufschlüsselung `+X taps · +Y break [· +Z bonus]` (`crate_breakdown_fmt` /
+  `crate_breakdown_bonus_fmt`); Beträge werden pro Treffer/Bruch/Bonus **sofort** per `add_splitters` gutgeschrieben, das Overlay ist nur die Summe.
 - **Idle-Kasse & Shop-Hinweis:** HUD-Button `_cash_btn` (`COLLECT ◆ N`) erscheint bei `GameState.pool >= 1`, ruft `collect_pool()`;
   `_btn_shop` wechselt auf `SHOP · BUY!`, sobald `GameState.can_buy_any(crate_number)` (billigstes verfügbares Upgrade inkl. Idle).
   `collect_pool()` löscht `pending_offline`.
@@ -109,12 +127,13 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   `hit_coins(data, coin_mult, momentum_mult, crit, auto)`, `break_coins(data, coin_mult)`, `next_milestone(level, autoclicker_unlock)`.
 - `scripts/crack_crate.gd` — `hp_max/hp/damage_done/broken`, `setup(data)`, `apply_hit(damage)`, `is_solved()`.
 - `scripts/llm_coach.gd` — optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip; offline Fallback; kein `stars`-Zugriff mehr).
-- `scripts/crate_library.gd` — GLB-Lader + sequenzielle Modellwahl (`index_for_level`), `count()`, `name_of()`.
+- `scripts/crate_library.gd` — GLB-Lader + sequenzielle Modellwahl (`index_for_level`), `count()`, `name_of()`, `display_name()`, `style_for_index()`.
 - `scripts/crate3d_view.gd` — 3D-Kiste: GLB-Modelle in Mesh-Pivots + Trimesh-`StaticBody3D` (Layer 1), AABB-Zentrierung, Besitzer-clearing;
   Kamera z=5,8 FOV 34, VIEW_SIZE 660; Signale `struck(info)` / `glint_appeared`; `manual_damage`/`auto_damage` (GameScreen synct jeden Frame);
   Press→`_strike_at`, Drag→`_pointer_move`, `auto_hit()`; `_apply_strike` → `crate.apply_hit` + Decal/Label/Jolt/Pop/Explode;
   Glint (`_spawn_glint/_clear_glint/_update_glint`), Decal-Billboards (`_update_billboards`), `_surface_point`, `_face_sample_local`,
-  `_visible_faces`, `_camera_offset_point`, `_get_glint_texture()`, `_explode()`, `set_madness()` nur Glow, `set_palette_index(i, type)`.
+  `_visible_faces`, `_camera_offset_point`, `_get_glint_texture()`, `_explode()`, `set_madness()` nur Glow, `set_palette_index(i, type)`;
+  `set_style()` + `_apply_style/_build_style_post/_apply_realistic_materials`; Zoom `_set_zoom/_zoom_by/_touch_distance`, `_zoom_target`, `remembered_zoom`.
 - `scripts/shop_panel.gd` — `ShopPanel(crate_number)`: Header (Titel, ◆-Balance, CLOSE), Scroll mit Upgrades (Hammer, Feinere Späne),
   Auto-Hammer-Panel (gesperrt bis Kiste 6 → „Unlocks at crate 6"), Auto-Cracker (Kasse/COLLECT, automat/value/offline);
   `_buy_upgrade`, `_on_collect`, `closed`-Signal, `toast`.
@@ -128,9 +147,9 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - `scripts/loc.gd` — EN/DE-Wörterbuch (`Loc.t`), Default `en`.
 - `scripts/menu3d.gd` — `MenuCrateField`: Candy-Gradient + SubViewport mit 18–46 rotierenden Kisten aus `CrateLibrary`, Kugeln, Explosionen/Respawn nach `madness_tier()`.
 - `scripts/ui_kit.gd`, `scripts/juice_button.gd`, `scripts/main.gd` — Candy-UI, Button-Feder, Router/Theme/Sparkles.
-- `tests/test_core.gd` — Headless-Tests (100 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
+- `tests/test_core.gd` — Headless-Tests (110 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
   cheapest_upgrade_price/can_buy_any, Momentum, Starter-Ökonomie nach Kiste 2, Fortschritt/Sammlung, Idle/Save/v1-Migration,
-  Auto-Hammer-Unlock), `quit(1)` bei Fail.
+  Auto-Hammer-Unlock, Stil-Mapping), `quit(1)` bei Fail.
 - Entfernt (nicht wieder anlegen ohne Grund): `scripts/hint_ai.gd`, `scripts/screens/workshop.gd`, `scripts/level_select.gd`,
   `scripts/rhythm_*`, `scripts/stop_*`, `scripts/lock_view.gd`, Sonar/Frost-Items, Timer/Sterne/Fail-Overlay, `wrong.wav`.
 
