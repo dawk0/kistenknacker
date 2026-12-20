@@ -82,7 +82,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 - **Buttons:** Pill mit 3D-Lippe, weißem Rand, sanftem Squeeze/Stretch-Wippen + Druck-Feder, Klick-Sound.
 - **3D-Menühintergrund:** Candy-Gradient + SubViewport mit rotierenden Kisten-Modellen + Bonbon-Kugeln; bei Fortschritt explodieren Kisten in Fragmente.
 - **Musik (global):** „Neon sign Circuit [Remake]" von **MintoDog** (OpenGameArt, **CC0**, 145 BPM) → `assets/music/menu_loop.ogg`; läuft über alle Screens (auch Settings), live schaltbar (*Settings → Audio → Music*).
-- **Soundeffekte (`assets/sfx/`, synthetisiert via `tools/sfx/build_sfx.py` bzw. statisch):** `crack_hit` (Impact, Pitch-Leiter), `crack` (Explosion), `win` (Bruch), `powerup` (Crit/Kauf/Glint), `tap` (Glint-Ping), `click` (UI). `wrong.wav` ist mit dem Timeout-Loop entfallen.
+- **Soundeffekte (`assets/sfx/`, synthetisiert via `tools/sfx/build_sfx.py` bzw. statisch):** `crack_hit` (normaler Impact, Pitch-Leiter), **`crit`** (eigener satter Crit-Sound: Sub-Thump 48–163 Hz, dunkler Crunch, warmer G-Dur-Akkord G3–G5 bis ~784 Hz mit gestaffeltem Glitzer, 0,62 s — kein hoher Ping; manuell bei -1 dB, Auto-Crits alle 0,28 s gedrosselt bei -5 dB), `crack` (Explosion), `win` (Bruch), `powerup` (Kauf/Glint/TNT/Golden), `tap` (Glint-Ping), `click` (UI). `wrong.wav` ist mit dem Timeout-Loop entfallen.
 
 ## 25 Kisten-Modelle (Blender → glTF → Godot)
 
@@ -158,7 +158,7 @@ assets/crates/*.glb           25 Blender-Kisten-Modelle + manifest.json (generie
 assets/decals/crack_stage*.png Crack-Decals Stufe 1–3 (generiert, 512×512 Neon-Spinnennetz)
 assets/shaders/               crate_style.gdshader (Comic/Pencil/Pixel/Neon/Blueprint/Holo-Panels), realistic_material.gdshader (PBR-Holz/Metall)
 assets/music/menu_loop.ogg    Menü-Musik (CC0, MintoDog — "Neon sign Circuit [Remake]", 145 BPM)
-assets/sfx/*.wav              Soundeffekte (crack_hit, crack, win, powerup, tap, click)
+assets/sfx/*.wav              Soundeffekte (crack_hit, crit, crack, win, powerup, tap, click)
 assets/fonts/                 Titan One, Varela Round (OFL) + DejaVu Sans (Fallback)
 scripts/
   game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker/auto_power/auto_crit/auto_twin; alle endlos), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, auto_overflow_damage/auto_hammer_bonus/auto_power_bonus/auto_damage_per_hit/auto_crit_every/auto_crit_mult/auto_twin_hits, cheapest_upgrade_price/can_buy_any, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
@@ -179,7 +179,7 @@ tools/
   logo/source.png             Original-Maskottchen-Logo (2048², weißer Hintergrund)
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3 (512², Neon-Spinnennetz, 3× SSAA)
-  sfx/build_sfx.py            Synthese von crack_hit.wav (100 % lizenzfrei)
+  sfx/build_sfx.py            Synthese von crack_hit.wav + crit.wav (100 % lizenzfrei)
 tests/test_core.gd            Headless-Tests (139 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```

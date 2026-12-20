@@ -63,8 +63,11 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
 - **Zoom:** `Crate3DView`: `BASE_CAMERA_DIST / _zoom` (0.72–1.9, weich via `_zoom_target`), Mausrad (`ZOOM_STEP 0.12`),
   `InputEventMagnifyGesture`, Zwei-Finger-Pinch über `_touches`/`_pinch_*` (zweiter Finger löst keinen Hit aus), `remembered_zoom` statisch.
   `accept_event()` bei Rad/Geste; Pinch-Ende setzt `_pressing=false` und übernimmt den Restfinger ohne Extra-Hit.
-- **Impact-Sound:** `assets/sfx/crack_hit.wav` aus `tools/sfx/build_sfx.py` (Rest der SFX ist statisch:
-  `crack`, `win`, `powerup`, `tap`, `click`).
+- **Impact-Sound:** `assets/sfx/crack_hit.wav` und `assets/sfx/crit.wav` aus `tools/sfx/build_sfx.py` (Rest der SFX ist statisch:
+  `crack`, `win`, `powerup`, `tap`, `click`). `crit.wav` = eigener warmer, tiefer Crit-Sound (Sub-Punch + G-Dur-Akkord bis ~784 Hz,
+  0,62 s) statt hoch gepitchtem `crack_hit`/`powerup`; in `game.gd._on_struck` manuell `crit` bei ca. 0,98–1,04 Pitch/-1 dB,
+  Auto-Crits gedrosselt über `_auto_crit_sfx_cd = 0.28` (nur einmal pro 0,28 s, -5 dB), damit hohe Auto-Crit-Raten nicht spammen.
+  Crits spielen kein `powerup`/`crack_hit` mehr.
 
 ## Verifikation (vor jedem "fertig")
 ```bash

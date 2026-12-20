@@ -45,6 +45,7 @@ var _shop_panel: ShopPanel
 var _shop_open: bool = false
 var _auto_t: float = 0.0
 var _auto_swing: int = 0
+var _auto_crit_sfx_cd: float = 0.0
 var _flash: ColorRect
 var _t: float = 0.0
 var _madness_active: bool = false
@@ -347,6 +348,8 @@ func _crate_screen_pos() -> Vector2:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _auto_crit_sfx_cd > 0.0:
+		_auto_crit_sfx_cd = maxf(0.0, _auto_crit_sfx_cd - delta)
 	_update_balance_display(delta)
 	_refresh_cash_btn()
 	_update_shop_ready()
@@ -492,8 +495,14 @@ func _on_struck(info: Dictionary) -> void:
 	# Sound: Pitch-Leiter je Momentum + leichte Zufallsvariation (kein identischer Klick-Sound)
 	var pitch: float = 0.9 + 0.08 * momentum + randf_range(-0.03, 0.03)
 	if crit:
-		GameState.play_sfx("crack_hit", maxf(1.25, pitch + 0.35), -1.0)
-		GameState.play_sfx("powerup", 1.25, -6.0)
+		# Eigener satter Crit-Sound (Sub-Thump + warmer Dur-Akkord statt hohem Ping).
+		# Auto-Crits sind bei hohem Tempo gedrosselt, damit sie nicht zum Sound-Spam werden.
+		if is_auto:
+			if _auto_crit_sfx_cd <= 0.0:
+				_auto_crit_sfx_cd = 0.28
+				GameState.play_sfx("crit", 0.98 + 0.01 * momentum, -5.0)
+		else:
+			GameState.play_sfx("crit", 0.98 + 0.012 * momentum, -1.0)
 	else:
 		GameState.play_sfx("crack_hit", pitch * (0.85 if is_auto else 1.0), -7.0 if is_auto else -3.0)
 	_spawn_coin_float(coins, crit, is_auto)
