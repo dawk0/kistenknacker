@@ -96,6 +96,12 @@ func _upgrade_title(key: String) -> String:
 			return Loc.t("upgrade_coin")
 		"autoclicker":
 			return Loc.t("autoclicker_title")
+		"auto_power":
+			return Loc.t("auto_power_title")
+		"auto_crit":
+			return Loc.t("auto_crit_title")
+		"auto_twin":
+			return Loc.t("auto_twin_title")
 		"automat":
 			return Loc.t("upgrade_automat")
 		"value":
@@ -134,9 +140,10 @@ func _rebuild() -> void:
 	arow.add_theme_constant_override("separation", 10)
 	av.add_child(arow)
 	if unlocked:
+		var speed_maxed := GameState.upgrade_maxed("autoclicker")
 		if lv > 0:
-			var next_interval := maxf(GameState.AUTOCLICKER_MIN_INTERVAL, GameState.AUTOCLICKER_BASE_INTERVAL * pow(GameState.AUTOCLICKER_SPEEDUP, float(lv)))
-			var stat := UIKit.label(Loc.t("autoclicker_lv_fmt", [lv, next_interval]), 23, UIKit.TEXT)
+			var stat_text := Loc.t("autoclicker_maxed_fmt", [lv, GameState.autoclicker_interval()]) if speed_maxed else Loc.t("autoclicker_lv_fmt", [lv, maxf(GameState.AUTOCLICKER_MIN_INTERVAL, GameState.AUTOCLICKER_BASE_INTERVAL * pow(GameState.AUTOCLICKER_SPEEDUP, float(lv)))])
+			var stat := UIKit.label(stat_text, 23, UIKit.TEXT)
 			stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			stat.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			arow.add_child(stat)
@@ -147,9 +154,22 @@ func _rebuild() -> void:
 		var price := GameState.upgrade_price("autoclicker")
 		var b := UIKit.button(Loc.t("buy_fmt", [price]), 24, UIKit.BTN_ACCENT, 76)
 		b.custom_minimum_size = Vector2(186, 76)
-		b.disabled = GameState.splitters < price
-		b.pressed.connect(func() -> void: _buy_upgrade("autoclicker"))
+		if speed_maxed:
+			b.text = Loc.t("maxed")
+			b.disabled = true
+		else:
+			b.disabled = GameState.splitters < price
+			b.pressed.connect(func() -> void: _buy_upgrade("autoclicker"))
 		arow.add_child(b)
+		# --- Auto-Hammer-Module: Heavy Auto-Hammer, Auto Glint, Twin Hammers ---
+		_content.add_child(UIKit.display_label(Loc.t("auto_modules_title"), 24, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_LEFT))
+		var crit_lv := GameState.upgrade_level("auto_crit")
+		var crit_desc := Loc.t("auto_crit_next_fmt", [4]) if crit_lv <= 0 else Loc.t("auto_crit_active_fmt", [GameState.auto_crit_every()])
+		var twin_lv := GameState.upgrade_level("auto_twin")
+		var twin_desc := Loc.t("auto_twin_none") if twin_lv <= 0 else Loc.t("auto_twin_desc_fmt", [GameState.auto_twin_hits()])
+		_content.add_child(_upgrade_row("auto_power", Loc.t("auto_power_title"), Loc.t("auto_power_desc_fmt", [GameState.auto_damage_per_hit()])))
+		_content.add_child(_upgrade_row("auto_crit", Loc.t("auto_crit_title"), crit_desc))
+		_content.add_child(_upgrade_row("auto_twin", Loc.t("auto_twin_title"), twin_desc))
 	else:
 		var lock_l := UIKit.label(Loc.t("autoclicker_locked_fmt", [GameState.AUTOCLICKER_UNLOCK_LEVEL]), 24, UIKit.MUTED)
 		lock_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -204,7 +224,11 @@ func _upgrade_row(key: String, title: String, effect: String) -> PanelContainer:
 	var price := GameState.upgrade_price(key)
 	var b := UIKit.button(Loc.t("buy_fmt", [price]), 23, UIKit.BTN_ACCENT, 72)
 	b.custom_minimum_size = Vector2(170, 72)
-	b.disabled = GameState.splitters < price
-	b.pressed.connect(func() -> void: _buy_upgrade(key))
+	if GameState.upgrade_maxed(key):
+		b.text = Loc.t("maxed")
+		b.disabled = true
+	else:
+		b.disabled = GameState.splitters < price
+		b.pressed.connect(func() -> void: _buy_upgrade(key))
 	h.add_child(b)
 	return p

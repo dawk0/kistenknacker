@@ -44,6 +44,7 @@ var _overlay: Control
 var _shop_panel: ShopPanel
 var _shop_open: bool = false
 var _auto_t: float = 0.0
+var _auto_swing: int = 0
 var _flash: ColorRect
 var _t: float = 0.0
 var _madness_active: bool = false
@@ -105,6 +106,7 @@ func _start_crate(lvl: int) -> void:
 	_flash_tw = null
 	_chaos_t = 0.0
 	_auto_t = 0.0
+	_auto_swing = 0
 	_crate_gain = 0
 	_tap_gain = 0
 	_break_gain = 0
@@ -351,15 +353,24 @@ func _process(delta: float) -> void:
 	_apply_damage_stats()
 	if data.is_empty() or finished or resolving or _shop_open:
 		return
-	# Auto-Hammer: trifft automatisch, nie Crit, halbe Splitters
+	# Auto-Hammer: trifft automatisch, halbe Splitters; Auto-Glint (jeder N-te Hit Crit),
+	# Heavy-Auto-Hammer (+Schaden) und Twin Hammers (Extra-Treffer mit 50 % Schaden).
 	var interval := GameState.autoclicker_interval()
 	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
 		_auto_t -= delta
 		if _auto_t <= 0.0:
 			_auto_t = interval
-			crate3d.auto_hit()
+			_auto_swing += 1
+			var every := GameState.auto_crit_every()
+			var is_crit := every > 0 and (_auto_swing % every == 0)
+			var bonus := GameState.auto_power_bonus()
+			crate3d.auto_hit(is_crit, bonus)
 			if finished or resolving or _shop_open:
 				return
+			for i in GameState.auto_twin_hits():
+				if crate3d == null or not is_instance_valid(crate3d) or crate3d._opened or finished or resolving or _shop_open:
+					break
+				crate3d.auto_hit(false, bonus, GameState.AUTO_TWIN_DAMAGE_MULT)
 	# Momentum klingt langsam ab (kein harter Reset)
 	if momentum > 0.0:
 		momentum = maxf(0.0, momentum - GameState.MOMENTUM_DECAY * delta)

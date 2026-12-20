@@ -9,16 +9,23 @@ const _DEFAULT_SAVE := "user://save.json"
 # Upgrade-Kosten: Basis * Wachstum^Level (exponentiell)
 const UPGRADE_BASE := {
 	"damage": 15, "coin": 25, "autoclicker": 25,
+	"auto_power": 35, "auto_crit": 60, "auto_twin": 90,
 	"automat": 120, "value": 150, "offline": 100,
 }
 const UPGRADE_GROWTH := {
 	"damage": 1.5, "coin": 1.65, "autoclicker": 1.6,
+	"auto_power": 1.55, "auto_crit": 2.2, "auto_twin": 2.5,
 	"automat": 2.0, "value": 2.0, "offline": 2.0,
 }
+const AUTO_UPGRADE_KEYS := ["autoclicker", "auto_power", "auto_crit", "auto_twin"]
 const AUTOCLICKER_UNLOCK_LEVEL := 6
 const AUTOCLICKER_BASE_INTERVAL := 1.8
-const AUTOCLICKER_MIN_INTERVAL := 0.35
+const AUTOCLICKER_MIN_INTERVAL := 0.12
 const AUTOCLICKER_SPEEDUP := 0.85
+const AUTOCLICKER_MAX_LEVEL := 18
+const AUTO_CRIT_MAX_LEVEL := 3
+const AUTO_TWIN_MAX_LEVEL := 2
+const AUTO_TWIN_DAMAGE_MULT := 0.5
 const COIN_UPGRADE_STEP := 0.25
 const MOMENTUM_MAX := 5.0
 const MOMENTUM_DECAY := 0.55
@@ -31,7 +38,7 @@ var save_path: String = _DEFAULT_SAVE
 var splitters: int = 0
 var max_unlocked: int = 1          # naechste Kiste im endlosen Flow (hoechste Kiste + 1)
 var collected: Dictionary = {}     # Modell-Index -> true (25er-Sammlung)
-var upgrades := {"damage": 0, "coin": 0, "autoclicker": 0}
+var upgrades := {"damage": 0, "coin": 0, "autoclicker": 0, "auto_power": 0, "auto_crit": 0, "auto_twin": 0}
 var idle := {"automat": 0, "value": 0, "offline": 0}
 var settings := {
 	"lang": "en",
@@ -132,6 +139,24 @@ func _set_level(key: String, value: int) -> void:
 func has_upgrade(key: String) -> bool:
 	return upgrades.has(key) or idle.has(key)
 
+func is_auto_upgrade(key: String) -> bool:
+	return AUTO_UPGRADE_KEYS.has(key)
+
+func upgrade_max_level(key: String) -> int:
+	## Max-Level fuer gedeckelte Upgrades (0 = unbegrenzt).
+	match key:
+		"autoclicker":
+			return AUTOCLICKER_MAX_LEVEL
+		"auto_crit":
+			return AUTO_CRIT_MAX_LEVEL
+		"auto_twin":
+			return AUTO_TWIN_MAX_LEVEL
+	return 0
+
+func upgrade_maxed(key: String) -> bool:
+	var mx := upgrade_max_level(key)
+	return mx > 0 and upgrade_level(key) >= mx
+
 func upgrade_price(key: String) -> int:
 	var base: int = int(UPGRADE_BASE.get(key, 100))
 	var growth: float = float(UPGRADE_GROWTH.get(key, 2.0))
@@ -140,7 +165,9 @@ func upgrade_price(key: String) -> int:
 func buy_upgrade(key: String, current_crate: int = 0) -> bool:
 	if not has_upgrade(key):
 		return false
-	if key == "autoclicker" and not autoclicker_unlocked(current_crate):
+	if is_auto_upgrade(key) and not autoclicker_unlocked(current_crate):
+		return false
+	if upgrade_maxed(key):
 		return false
 	var price := upgrade_price(key)
 	if splitters < price:
@@ -152,19 +179,42 @@ func buy_upgrade(key: String, current_crate: int = 0) -> bool:
 
 func cheapest_upgrade_price(current_crate: int = 1) -> int:
 	## Billigstes aktuell verfügbares Upgrade (für den "SHOP · BUY!"-Hinweis im HUD).
-	var best := mini(upgrade_price("damage"), upgrade_price("coin"))
+	var best := 2147483647
+	for key in ["damage", "coin"]:
+		if not upgrade_maxed(key):
+			best = mini(best, upgrade_price(key))
 	if autoclicker_unlocked(current_crate):
-		best = mini(best, upgrade_price("autoclicker"))
-	best = mini(best, upgrade_price("automat"))
-	best = mini(best, upgrade_price("value"))
-	best = mini(best, upgrade_price("offline"))
-	return best
+		for key in AUTO_UPGRADE_KEYS:
+			if not upgrade_maxed(key):
+				best = mini(best, upgrade_price(key))
+	for key in ["automat", "value", "offline"]:
+		best = mini(best, upgrade_price(key))
+	return best if best < 2147483647 else 0
 
 func can_buy_any(current_crate: int = 1) -> bool:
-	return splitters >= cheapest_upgrade_price(current_crate)
+	var best := cheapest_upgrade_price(current_crate)
+	return best > 0 and splitters >= best
 
 func damage_per_hit() -> int:
 	return 1 + int(upgrades.get("damage", 0))
+
+func auto_power_bonus() -> int:
+	return int(upgrades.get("auto_power", 0))
+
+func auto_damage_per_hit() -> int:
+	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Heavy-Auto-Hammer-Bonus.
+	return damage_per_hit() + auto_power_bonus()
+
+func auto_crit_every() -> int:
+	## Jeder N-te Auto-Hit wird zum 3x-Crit; 0 = kein Auto-Glint.
+	var lv := int(upgrades.get("auto_crit", 0))
+	if lv <= 0:
+		return 0
+	return maxi(2, 5 - lv)
+
+func auto_twin_hits() -> int:
+	## Zusaetzliche Auto-Treffer pro Schwung (Twin Hammers), jeweils mit 50 % Schaden.
+	return clampi(int(upgrades.get("auto_twin", 0)), 0, AUTO_TWIN_MAX_LEVEL)
 
 func coin_multiplier() -> float:
 	return 1.0 + COIN_UPGRADE_STEP * float(upgrades.get("coin", 0))
@@ -174,8 +224,8 @@ func momentum_multiplier(momentum: float) -> float:
 	return 1.0 + clampf(momentum, 0.0, MOMENTUM_MAX) * MOMENTUM_STEP
 
 func autoclicker_interval() -> float:
-	## Sekunden zwischen automatischen Treffern (sinkt pro Stufe).
-	var lv := int(upgrades.get("autoclicker", 0))
+	## Sekunden zwischen automatischen Treffern (sinkt pro Stufe bis Lv 18 / 0,12 s).
+	var lv := mini(int(upgrades.get("autoclicker", 0)), AUTOCLICKER_MAX_LEVEL)
 	if lv <= 0:
 		return 0.0
 	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(AUTOCLICKER_SPEEDUP, float(lv - 1)))
@@ -307,7 +357,7 @@ func reset_all() -> void:
 	splitters = 0
 	max_unlocked = 1
 	collected = {}
-	upgrades = {"damage": 0, "coin": 0, "autoclicker": 0}
+	upgrades = {"damage": 0, "coin": 0, "autoclicker": 0, "auto_power": 0, "auto_crit": 0, "auto_twin": 0}
 	idle = {"automat": 0, "value": 0, "offline": 0}
 	pool = 0.0
 	pending_offline = 0

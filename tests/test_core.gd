@@ -27,6 +27,7 @@ func _init() -> void:
 	_test_progress_and_collection()
 	_test_idle_and_save()
 	_test_autoclicker()
+	_test_auto_hammer_modules()
 	_test_crate_styles()
 	print("TESTS %s (failures=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)
@@ -249,6 +250,54 @@ func _test_idle_and_save() -> void:
 	check(bool(gs3.settings.get("vibration", false)) and not bool(gs3.settings.get("reduce_motion", true)), "v1-Save: neue Settings-Defaults")
 	gs3.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_v1.json"))
+
+func _test_auto_hammer_modules() -> void:
+	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
+	# --- Speed: Lv 18 / 0.12 s Cap, keine toten Kaeufe ---
+	gs.upgrades["autoclicker"] = 17
+	check(gs.autoclicker_interval() > gs.AUTOCLICKER_MIN_INTERVAL, "Auto-Hammer Lv 17 noch ueber Min-Intervall")
+	gs.splitters = gs.upgrade_price("autoclicker")
+	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer Lv 18 kaufbar")
+	check(gs.upgrade_maxed("autoclicker") and is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Auto-Hammer Lv 18 erreicht 0.12s-Cap")
+	gs.splitters = 999999
+	check(not gs.buy_upgrade("autoclicker", 6), "Kein toter Auto-Hammer-Kauf ueber Lv 18")
+	# --- Heavy Auto-Hammer ---
+	gs.upgrades["auto_power"] = 0
+	check(gs.auto_damage_per_hit() == gs.damage_per_hit(), "Auto-Schaden = Hammer-Schaden initial")
+	check(not gs.buy_upgrade("auto_power", 5), "Heavy Auto-Hammer gesperrt vor Kiste 6")
+	check(gs.buy_upgrade("auto_power", 6), "Heavy Auto-Hammer ab Kiste 6 kaufbar")
+	check(gs.auto_power_bonus() == 1 and gs.auto_damage_per_hit() == gs.damage_per_hit() + 1, "Heavy Auto-Hammer: +1 Auto-Schaden")
+	check(gs.upgrade_price("auto_power") == 54, "Heavy Auto-Hammer Preis steigt (54)")
+	# --- Auto Glint ---
+	gs.upgrades["auto_crit"] = 0
+	check(gs.auto_crit_every() == 0, "Auto-Glint initial aus")
+	check(not gs.buy_upgrade("auto_crit", 5), "Auto-Glint gesperrt vor Kiste 6")
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 4, "Auto-Glint Lv 1: jeder 4. Hit Crit")
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 3, "Auto-Glint Lv 2: jeder 3. Hit Crit")
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 2, "Auto-Glint Lv 3: jeder 2. Hit Crit")
+	check(gs.upgrade_maxed("auto_crit") and not gs.buy_upgrade("auto_crit", 6), "Auto-Glint max Lv 3")
+	check(gs.upgrade_price("auto_crit") == 639, "Auto-Glint Preis nach Lv 3 = 639")
+	# --- Twin Hammers ---
+	gs.upgrades["auto_twin"] = 0
+	check(gs.auto_twin_hits() == 0, "Twin Hammers initial 0")
+	check(not gs.buy_upgrade("auto_twin", 5), "Twin Hammers gesperrt vor Kiste 6")
+	check(gs.buy_upgrade("auto_twin", 6) and gs.auto_twin_hits() == 1, "Twin Hammers Lv 1: +1 Extra-Hit")
+	check(gs.buy_upgrade("auto_twin", 6) and gs.auto_twin_hits() == 2, "Twin Hammers Lv 2: +2 Extra-Hits")
+	check(gs.upgrade_maxed("auto_twin") and not gs.buy_upgrade("auto_twin", 6), "Twin Hammers max Lv 2")
+	check(gs.upgrade_price("auto_twin") > 225, "Twin-Hammers-Preis steigt nach Lv 2")
+	# --- Alte Saves bekommen neue Modul-Keys mit 0 ---
+	var saved_up: Dictionary = {"damage": 1, "coin": 0, "autoclicker": 4}
+	gs.save_path = "user://test_save_auto.json"
+	gs.upgrades = saved_up.duplicate()
+	gs.save_now()
+	var gs2 = GameStateScript.new()
+	gs2.save_path = "user://test_save_auto.json"
+	gs2._load()
+	check(int(gs2.upgrades.get("auto_power", -1)) == 0 and int(gs2.upgrades.get("auto_crit", -1)) == 0 and int(gs2.upgrades.get("auto_twin", -1)) == 0, "Alter Save: neue Auto-Module starten auf 0")
+	gs2.free()
+	gs.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_auto.json"))
 
 func _test_crate_styles() -> void:
 	check(CrateLibraryScript.count() == 25, "25 Kisten-Modelle")

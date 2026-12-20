@@ -70,7 +70,7 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
 ```bash
 cd ~/Projekte/Kistenknacker
 ~/.local/bin/godot --headless --import .          # Import-Fehler/Script-Parse-Fehler
-~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (110 Checks)
+~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (133 Checks)
 ~/.local/bin/godot --headless --path . --export-release "Linux" "$PWD/build/linux/Kistenknacker.x86_64"
 ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/Kistenknacker.exe"
 ~/.local/bin/godot --headless --path . --export-debug "Android" "$PWD/build/android/Kistenknacker-debug.apk"
@@ -85,13 +85,18 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - **Kein Suchen/Verstecken:** Jeder Tap zählt (Physik-Raycast auf Modell, Fallback AABB-Slab). Keine HEISS/KALT-Zellen.
 - **Goldener Glint = Crit:** `Sprite3D`-Stern auf zugewandter Fläche (`_spawn_glint`), 4,8 s sichtbar, Cooldown ~3–4,5 s,
   Trefferradius `max(0,30, min(_half)×0,55)`; nur manuell (`not is_auto`) → Schaden ×3, Coins ×3 via `LevelGenerator.hit_coins`.
-  `auto_hit()` trifft sichtbare Fläche, nie Crit, halbe Coins.
+  `auto_hit(crit=false, bonus_damage=0, damage_mult=1.0)` trifft sichtbare Fläche, halbe Coins; `crit` kommt nur vom Auto-Glint-Modul,
+  `bonus_damage` von Heavy Auto-Hammer, `damage_mult=0.5` von Twin Hammers (nie Crit).
 - **HP/Tiers:** `LevelGenerator.generate(level)`: Tier `(level-1)/5`, HP `max(3, round(3 × 1.36^tier))`, Kiste 1 = 3 HP.
   Typen: fragile `level%6==0` (HP ×0,5 aufgerundet), golden `level%7==0` (Break-Bonus ×3), tnt `level%11==0` (Break-Bonus ×2 + Mega).
   `CrackCrate.apply_hit(damage)` liefert `{broken, hp, hp_max, damage_done, progress}`; Mindestschaden 1, Überkill ok.
 - **Economy:** `coins_per_hit = 1 + tier`, `break_bonus = 5 + 3×tier`; Upgrades: `damage` 15×1,5^Lv (+1 Schaden), `coin` 25×1,65^Lv (+25 %),
-  `autoclicker` 25×1,6^Lv (Unlock **Kiste 6**); Idle: `automat` 120×2^Lv (+0,5 Kisten/Min), `value` 150×2^Lv (+25 %), `offline` 100×2^Lv (+1 h).
-  Erster Kauf nach Kiste 2 bezahlbar (Test); Time-to-Fun < 60 s.
+  `autoclicker` 25×1,6^Lv (Unlock **Kiste 6**, Speed-Cap **Lv 18** / 0,12 s, danach `MAX`-Button, keine toten Käufe);
+  Auto-Module (alle ab Kiste 6, `AUTO_UPGRADE_KEYS`): `auto_power` 35×1,55^Lv (+1 Auto-Schaden/Stufe, unbegrenzt),
+  `auto_crit` 60×2,2^Lv (max Lv 3: jeder 4./3./2. Auto-Hit = 3× Crit; `auto_crit_every()` = 0/4/3/2),
+  `auto_twin` 90×2,5^Lv (max Lv 2: +1/+2 Extra-Auto-Treffer mit 50 % Schaden, `AUTO_TWIN_DAMAGE_MULT`);
+  Idle: `automat` 120×2^Lv (+0,5 Kisten/Min), `value` 150×2^Lv (+25 %), `offline` 100×2^Lv (+1 h).
+  Erster Kauf nach Kiste 2 bezahlbar (Test); Time-to-Fun < 60 s. Bestehende Lv-15-Saves: Intervall 0,35 s → 0,185 s.
 - **Momentum/Madness:** Momentum (0..5) pro Hit +1,0 manuell / +0,15 Auto / +0,5 Crit; Abfall 0,55/s; **Carry-over über Kisten**:
   `_start_crate` setzt Momentum/Madness NICHT zurück, nur Feier/Shop pausieren den Abfall; Mult `1 + 0,2×momentum` (max x2,0);
   voll → MADNESS mit Hysterese (bleibt bis < 4,2), Regenbogen-Glow, x2 Splitters, Dauer-Konfetti. Kein Autospin.
@@ -113,16 +118,20 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   + 25 ●/○ (`GameState.collected`, gefüllt durch `record_break(level, model_index)`); `max_unlocked` = nächste Kiste;
   Menü-Madness-Tier alle 4 Kisten (`madness_tier()`).
 - **Shop nur im Spiel:** SHOP-Button öffnet `ShopPanel` in `_fx`; `_shop_open` pausiert in `game.gd._process` Auto-Hammer & Momentum (sowie Treffer via Overlay).
-  Kein Workshop-Screen im Menü. Buttons: SHOP + AI TIP.
+  Kein Workshop-Screen im Menü. Buttons: SHOP + AI TIP. `can_buy_any`/SHOP · BUY! berücksichtigt auch die Auto-Module (nur wenn Kiste 6 frei) und
+  überspringt maxed Upgrades.
 - **Look:** Candy/Pastell (Pink→Violett→Cyan), weiße Karten, glänzende Materialien, dicke Konturen, englische Default-Sprache.
   Fonts: Titan One (Display/Buttons), Varela Round (Body), DejaVu Sans Fallback (●○◆★☆). Typ-Farben: golden #ffb300, fragile #0aa5d8, tnt #ff5a3c.
 
 ## Struktur
-- `scripts/game_state.gd` — Autoload: Save v2 (`user://save.json`), `splitters`, `max_unlocked`, `collected`, `upgrades {damage,coin,autoclicker}`,
-  `idle {automat,value,offline}`, `pool`, Settings (`lang` en default, `music`, `sfx`, `reduce_motion`, `vibration`, LLM-Felder).
-  Helfer: `upgrade_price/buy_upgrade(key, current_crate)`, `damage_per_hit()`, `coin_multiplier()`, `momentum_multiplier()`,
-  `autoclicker_interval()/unlocked(crate)`, `record_break()`, `collection_count()`, `madness_tier()`, `play_sfx(name,pitch,vol)`,
-  globale Musik, Offline-Kasse (`collect_pool()`); v1-Migration (`idle.autoclicker` → `upgrades.autoclicker`).
+- `scripts/game_state.gd` — Autoload: Save v2 (`user://save.json`), `splitters`, `max_unlocked`, `collected`,
+  `upgrades {damage,coin,autoclicker,auto_power,auto_crit,auto_twin}`, `idle {automat,value,offline}`, `pool`, Settings
+  (`lang` en default, `music`, `sfx`, `reduce_motion`, `vibration`, LLM-Felder).
+  Helfer: `upgrade_price/buy_upgrade(key, current_crate)` (Auto-Keys nur ab Kiste 6, `upgrade_maxed` blockt Käufe),
+  `upgrade_max_level/upgrade_maxed`, `is_auto_upgrade`, `damage_per_hit()`, `auto_power_bonus()`, `auto_damage_per_hit()`,
+  `auto_crit_every()`, `auto_twin_hits()`, `coin_multiplier()`, `momentum_multiplier()`, `autoclicker_interval()/unlocked(crate)`,
+  `record_break()`, `collection_count()`, `madness_tier()`, `play_sfx(name,pitch,vol)`, globale Musik, Offline-Kasse (`collect_pool()`);
+  v1-Migration (`idle.autoclicker` → `upgrades.autoclicker`); alte Saves: neue Modul-Keys default 0.
 - `scripts/level_generator.gd` — `tier_for`, `crate_type_for`, `base_hp_for`, `generate(level) -> {level,tier,type,hp,coins_per_hit,break_bonus}`,
   `hit_coins(data, coin_mult, momentum_mult, crit, auto)`, `break_coins(data, coin_mult)`, `next_milestone(level, autoclicker_unlock)`.
 - `scripts/crack_crate.gd` — `hp_max/hp/damage_done/broken`, `setup(data)`, `apply_hit(damage)`, `is_solved()`.
@@ -135,11 +144,13 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   `_visible_faces`, `_camera_offset_point`, `_get_glint_texture()`, `_explode()`, `set_madness()` nur Glow, `set_palette_index(i, type)`;
   `set_style()` + `_apply_style/_build_style_post/_apply_realistic_materials`; Zoom `_set_zoom/_zoom_by/_touch_distance`, `_zoom_target`, `remembered_zoom`.
 - `scripts/shop_panel.gd` — `ShopPanel(crate_number)`: Header (Titel, ◆-Balance, CLOSE), Scroll mit Upgrades (Hammer, Feinere Späne),
-  Auto-Hammer-Panel (gesperrt bis Kiste 6 → „Unlocks at crate 6"), Auto-Cracker (Kasse/COLLECT, automat/value/offline);
-  `_buy_upgrade`, `_on_collect`, `closed`-Signal, `toast`.
+  Auto-Hammer-Panel (gesperrt bis Kiste 6 → „Unlocks at crate 6"), Speed-Zeile mit `MAX`-Button bei Lv 18 und
+  `AUTO-HAMMER MODULES`-Rows (`auto_power`, `auto_crit`, `auto_twin`; `_upgrade_row` zeigt überall `MAX` statt Kauf),
+  Auto-Cracker (Kasse/COLLECT, automat/value/offline); `_buy_upgrade`, `_on_collect`, `closed`-Signal, `toast`.
 - `scripts/screens/game.gd` — HUD (MENU | Titel | ◆-Balance; CRACK-Bar + HP; MOMENTUM-Bar + Mult/MADNESS; 3D-Kiste; Hint; NEXT; SHOP + AI TIP);
   `_stage` pro Kiste, `_fx` (z_index 10, für Input-Picking ans Ende geschoben) für Shop/Coin-Floats/Konfetti/Celebrate;
-  `_process`: pausiert bei `_shop_open/finished/resolving`, Auto-Hammer-Timer, Momentum-Decay, Madness-Wolke;
+  `_process`: pausiert bei `_shop_open/finished/resolving`, Auto-Hammer-Timer (`_auto_swing` zählt Schwünge, `auto_crit_every()` bestimmt
+  Crit-Schwung, `auto_power_bonus()` geht in `auto_hit`, danach bis zu `auto_twin_hits()` Extra-Treffer mit `AUTO_TWIN_DAMAGE_MULT`), Momentum-Decay, Madness-Wolke;
   `_on_struck`: Momentum, Coins, SFX-Pitch, Coin-Float, Bars, Hint, gestaffelter Shake/Flash/Hitstop/Vibration/Partikel, Bruch→`_on_crate_broken`;
   `_on_crate_broken`: Break-Bonus, `record_break`, Mega bei TNT/Golden/5er/Madness, `_celebrate`, Auto-Next nach 1,04 s; kein Timeout/Fail-Overlay.
 - `scripts/screens/menu.gd` — Maskottchen-Logo (ohne Shader), Tagline, Sammlung (`COLLECTION X/25` + ●○), Balance, PLAY/CONTINUE, Madness-Tier, SETTINGS.
@@ -147,9 +158,9 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - `scripts/loc.gd` — EN/DE-Wörterbuch (`Loc.t`), Default `en`.
 - `scripts/menu3d.gd` — `MenuCrateField`: Candy-Gradient + SubViewport mit 18–46 rotierenden Kisten aus `CrateLibrary`, Kugeln, Explosionen/Respawn nach `madness_tier()`.
 - `scripts/ui_kit.gd`, `scripts/juice_button.gd`, `scripts/main.gd` — Candy-UI, Button-Feder, Router/Theme/Sparkles.
-- `tests/test_core.gd` — Headless-Tests (110 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
+- `tests/test_core.gd` — Headless-Tests (133 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
   cheapest_upgrade_price/can_buy_any, Momentum, Starter-Ökonomie nach Kiste 2, Fortschritt/Sammlung, Idle/Save/v1-Migration,
-  Auto-Hammer-Unlock, Stil-Mapping), `quit(1)` bei Fail.
+  Auto-Hammer-Unlock, Speed-Cap Lv 18 / 0,12 s, Heavy/Auto-Glint/Twin-Module + Preise + Caps + Alt-Save-Defaults, Stil-Mapping), `quit(1)` bei Fail.
 - Entfernt (nicht wieder anlegen ohne Grund): `scripts/hint_ai.gd`, `scripts/screens/workshop.gd`, `scripts/level_select.gd`,
   `scripts/rhythm_*`, `scripts/stop_*`, `scripts/lock_view.gd`, Sonar/Frost-Items, Timer/Sterne/Fail-Overlay, `wrong.wav`.
 

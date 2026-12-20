@@ -744,8 +744,9 @@ func _strike_at(pos: Vector2, is_auto: bool) -> bool:
 	_apply_strike(hit_local, is_auto, crit, dmg)
 	return true
 
-func auto_hit() -> void:
-	## Auto-Hammer: trifft automatisch eine sichtbare Flaeche, nie Crit.
+func auto_hit(crit: bool = false, bonus_damage: int = 0, damage_mult: float = 1.0) -> void:
+	## Auto-Hammer: trifft automatisch eine sichtbare Flaeche. Crit nur per Auto-Glint-Upgrade,
+	## bonus_damage kommt vom Heavy-Auto-Hammer, damage_mult (0.5) von Twin Hammers.
 	if crate == null or _opened or _root == null:
 		return
 	var faces := _visible_faces()
@@ -753,7 +754,9 @@ func auto_hit() -> void:
 	var n: Vector3 = FACES[face]["n"]
 	var sample := _face_sample_local(face, randi() % 2, randi() % 2)
 	var hit_local := _surface_point(sample, n)
-	_apply_strike(hit_local, true, false, maxi(1, auto_damage))
+	var base := maxi(1, int(round(float(maxi(1, auto_damage + bonus_damage)) * damage_mult)))
+	var dmg := base * (3 if crit else 1)
+	_apply_strike(hit_local, true, crit, dmg)
 
 func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int) -> void:
 	if crate == null or _opened:
