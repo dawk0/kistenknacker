@@ -56,7 +56,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 - **Onboarding-Callout:** Auf Kiste 1 wippt ein großer `TAP!`-Schriftzug über der Kiste, bis der erste Treffer landet; danach normale Hinweiszeile.
 - **Fortschritt = Madness im Menü:** `GameState.madness_tier()` steigt alle 4 Kisten (max Tier 8); der 3D-Menühintergrund wird voller/schneller und lässt Kisten explodieren.
 - **Nächster Meilenstein:** Unter der Kiste steht immer, was als Nächstes kommt (`NEXT: AUTO-HAMMER in 4 crates`, `NEXT: GOLDEN in 3 crates`, `NEXT: TIER 4 in …`).
-- **In-Game-Shop (SHOP-Button, pausiert Kiste, Momentum & Auto-Hammer):**
+- **In-Game-Shop (SHOP-Button, immer aktiv – auch während Explosion/Feier; pausiert Kiste, Momentum & Auto-Hammer):**
   - **Hammer** — +1 Schaden pro Tap; Preis `15 × 1,5^Lv`.
   - **Finer shavings** — +25 % Splitters pro Treffer; Preis `25 × 1,65^Lv`.
   - **Auto-Hammer (Speed)** — ab **Kiste 6**, **wirklich endlos ohne MAX/Cap**; Preis `25 × 1,4^Lv`. Trifft automatisch, voller Hammer-Schaden, **halbe Splitters**. Intervall `1,0 s × 0,82^(Lv−1)` **ohne Tempolimit**: Lv 1 = 1,0 s, Lv 5 = 0,452 s, Lv 10 = 0,168 s, Lv 20 = 0,0230 s, Lv 25 = 0,00854 s, Lv 35 = 0,00117 s … (nur eine Zahlenbremse bei 0,0005 s ab Lv 40, ~2000 Hits/s). Der Game-Loop akkumuliert Zeit (`_auto_t += delta`) und verarbeitet mehrere Schwünge pro Frame; es gibt immer einen kaufbaren Buy-Button.
@@ -68,6 +68,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 - **Kein Fail-State:** Kein Timer, keine Sterne, kein Timeout-Overlay. Beim Bruch gibt es `CRATE CRACKED!` + Gesamt-Splitters (+ Bonus), bei Spezialkisten/Tier-Bumps/Madness zusätzlich „ALLES EXPLODIERT!" (Bonbon-Boxen, Konfetti-Bursts).
 - **Feedback-Budget (gegen Effekt-Überladung):** Routine-Hit = winzige Kiste-Pop/Jolt, 1,8 px Micro-Shake, 5 Krümel, leiser Sound, `+N`-Zahl; Crit = 7 px Shake (0,18 s), 35 ms Hitstop, 18 ms Vibration, 26 Partikel, Gold-Flash; Bruch = 15–22 px Shake (0,34 s), 50 ms Hitstop, 32 ms Vibration, 90 Partikel, Flash. **Accessibility:** *Reduce motion* schaltet Shake/Hitstop ab und reduziert Partikel; *Vibration* ist separat schaltbar (nur auf Mobile, Crit/Bruch).
 - **Late-Game-Weirdness (rein grafisch, keine Unterbrechungen):** `LevelGenerator.weirdness_for(level)` steigt von 0 (Kiste 10) auf 1 (ab Kiste 140). Zahlen-Floats und CRIT-Stempel streuen mit steigender Weirdness über den ganzen Screen (`game._float_spawn_pos`: früh ±70 px um die Kiste, spät bis an die Ränder + 38 % Zufallsorte; `docs/screenshots/late_game.png`). Ab Weirdness > 0,1 flackern rein visuelle **Glitch-Artefakte** (`assets/shaders/glitch_overlay.gdshader`: horizontale Slice-Verschiebungen, RGB-Split, weiße Störstreifen, Scan-Cuts), UI-Zuckungen (`_jitter_ui_bit`) und ab >0,55 kaputte Zahlen-/Begriffs-Artefakte (`ERR`, `NaN`, `SEGFAULT`, `-9999`, … via `_spawn_weird_artifact`; `docs/screenshots/glitch_visual.png`). Häufigkeit, Stärke und Dauer skalieren mit der Weirdness. **Keine Fake-Dialoge, keine Unterbrechungen, kein Input-Block**; abschaltbar unter *Settings → Accessibility → Graphical glitch artifacts* (respektiert außerdem Reduce motion).
+- **Kisten werden selbst kaputt & Flow beschleunigt:** `Crate3DView.set_weirdness(weirdness_for(level), crate_number)` verzerrt die Kiste nicht-uniform (Scale 0,62–1,55), kippt/versetzt sie und blendet ab Weirdness > 0,25 ein flackerndes Neon-Ghost-Echo ein; alles deterministisch pro Kiste, rein visuell (Raycast/Drag bleiben intakt). `LevelGenerator.crate_flow_delay_for(level)` verkürzt die Kisten-done-/Nächste-Kiste-Pause von 1,04 s (früh) auf 0,26 s (Kiste 140) und weiter bis 0,12 s (ab ~Kiste 360); Feier-Overlay, Explosion (`Crate3DView.explode_duration`), Shake/Flash/Hitstop und Win-Sound skalieren mit. Stress-Harness Kiste 360 mit Weird-Crate + Ghost: ~145 fps bei 8 Kisten in 1,2 s.
 - **Late-Game-Performance (Auto-Hammer Lv 23+):** 3D-Auto-FX (Raycast-Snap, Decal, Jolt, Pop, Label) nur alle `AUTO_FX_INTERVAL = 0,18 s`; max. **8** Label3D, max. **8** 2D-Floats/CRIT-Pops, Partikel-Emitter-Cap **8** (4 bei Reduce motion); Auto-Coin-Floats gebündelt alle **0,16 s**; Auto-Hit-Sound max. alle **0,09 s**, Crit-Sound **0,28 s**, Auto-Crit-FX **0,38 s**; UI-Updates ~20 Hz; Balance-Pop-Tween nicht mehr pro Hit. Auto-Hits sparen Shake/Flash/Confetti/Hitstop (nur manuelle Treffer & Brüche bleiben voll). Harness-Messung (Kiste 190, Lv 25, Twin 4, Auto-Glint 5, 100 Bonus-Schaden): **~143 fps**, 6/8 Labels, 6/8 Emitter.
 - **Onboarding:** Kiste 1 bricht nach 3 Taps (~2 Sekunden), wippender `TAP!`-Callout bis zum ersten Treffer, das erste Upgrade (Hammer, 15) ist nach Kiste 2 bezahlbar (Test: 20 Splitters, SHOP zeigt dann `SHOP · BUY!`), Auto-Hammer ab Kiste 6 — Time-to-Fun < 60 s.
 
@@ -143,7 +144,7 @@ Android-Gerät/Emulator:
 ## Steuerung
 
 - **Kiste:** Press/Tap = sofortiger Hammerschlag (jeder Treffer zählt). Ziehen = im 3D-Raum drehen (nur User, kein Autospin). Goldenen Glint treffen = 3× Schaden + 3× Splitters. **Mausrad / Trackpad-Pinch / Zwei-Finger-Pinch** = zoomen (0,72×–1,9×, bleibt über Kisten erhalten).
-- **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer-Speed + Module (Heavy Auto-Hammer, Auto Glint, Twin Hammers; ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT. Ist etwas bezahlbar, zeigt der Button `SHOP · BUY!`; die Idle-Kasse lässt sich zusätzlich direkt über `COLLECT ◆ N` über dem Button einsammeln.
+- **SHOP:** öffnet das In-Game-Overlay (pausiert Kiste, Momentum & Auto-Hammer): Hammer, Feinere Späne, Auto-Hammer-Speed + Module (Heavy Auto-Hammer, Auto Glint, Twin Hammers; ab Kiste 6), Auto-Cracker/Idle inkl. COLLECT. Der Button ist **immer aktiv** (auch während Explosion/Feier); öffnet man den Shop vor dem nächsten Kistenwechsel, startet die nächste Kiste erst nach dem Schließen. Ist etwas bezahlbar, zeigt der Button `SHOP · BUY!`; die Idle-Kasse lässt sich zusätzlich direkt über `COLLECT ◆ N` über dem Button einsammeln.
 - **AI TIP:** holt einen Tipp vom optionalen LLM-Coach (Offline-Fallback eingebaut).
 - **Settings:** Englisch (Default) / Deutsch; Musik global an/aus; Soundeffekte; *Accessibility*: Reduce motion (kein Shake/Hitstop, weniger Partikel), Vibration, Graphical glitch artifacts (Late-Game-Artefakte an/aus); KI-Coach; Reset.
 
@@ -182,7 +183,7 @@ tools/
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3 (512², Neon-Spinnennetz, 3× SSAA)
   sfx/build_sfx.py            Synthese von crack_hit.wav + crit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (147 Checks)
+tests/test_core.gd            Headless-Tests (152 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 

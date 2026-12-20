@@ -72,6 +72,15 @@ static func weirdness_for(level: int) -> float:
 	## Zahlen-Streuung und UI-Instabilitaet (keine Unterbrechungen).
 	return clampf(float(level - 10) / 130.0, 0.0, 1.0)
 
+static func crate_flow_delay_for(level: int) -> float:
+	## Pause zwischen Kisten-Bruch und naechster Kiste: frueh 1,04 s (Feier lesbar),
+	## skaliert im Late-Game bis 0,12 s (ab ~Kiste 360), damit schnelle Auto-Hammer-Runs nicht in der Done-Phase haengen.
+	var w := weirdness_for(level)
+	var d := lerpf(1.04, 0.26, w)
+	if level > 140:
+		d *= pow(0.9, float(level - 140) / 30.0)
+	return clampf(d, 0.12, 1.04)
+
 static func next_milestone(level: int, autoclicker_unlock: int) -> Dictionary:
 	## Naechster Meilenstein nach `level`: Auto-Hammer, Spezialkiste oder Tier-Bump.
 	for l in range(level + 1, level + 40):

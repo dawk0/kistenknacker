@@ -73,7 +73,7 @@ Harness soll `GameState.save_path = "user://harness_save.json"` setzen, damit de
 ```bash
 cd ~/Projekte/Kistenknacker
 ~/.local/bin/godot --headless --import .          # Import-Fehler/Script-Parse-Fehler
-~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (147 Checks)
+~/.local/bin/godot --headless --path . -s res://tests/test_core.gd   # Logik-Tests (152 Checks)
 ~/.local/bin/godot --headless --path . --export-release "Linux" "$PWD/build/linux/Kistenknacker.x86_64"
 ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/Kistenknacker.exe"
 ~/.local/bin/godot --headless --path . --export-debug "Android" "$PWD/build/android/Kistenknacker-debug.apk"
@@ -129,6 +129,7 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   Slice-Shift, RGB-Split, Störstreifen, Scan-Cuts), `_jitter_ui_bit()` (Label-Rotation), ab w>0.55 `_spawn_weird_artifact()`
   (`ERR`, `NaN`, `SEGFAULT`, `-9999` …); Häufigkeit/Stärke/Dauer skalieren mit w. Schalter `settings["glitches"]` (Default true)
   und `reduce_motion` skippt. Keine Fake-Crash-/Error-Karten, keine UI-Korruption, kein Input-Block.
+- **Kisten-Weirdness & schneller Late-Game-Flow:** `LevelGenerator.crate_flow_delay_for(level)` = 1,04 s früh, 0,26 s ab Kiste 140, danach ×`0,9^((level−140)/30)` bis Floor 0,12 s (ab ~Kiste 360). `_on_crate_broken` nutzt `flow_delay` für Nächste-Kiste-Timer, Win-Sound, Hitstop/Shake/Flash-Dauer und `_celebrate(delay)`; `Crate3DView.explode_duration = min(0,92, flow_delay×0,9)` kürzt die Explosion. `Crate3DView.set_weirdness(w, crate_number)` (vor `add_child` vom GameScreen) verzerrt die Kiste deterministisch nicht-uniform (`_weird_scale` 0,62–1,55), kippt/versetzt sie (`_weird_tilt/_weird_offset`), lässt sie leicht wobbeln und baut ab w>0,25 ein flackerndes Neon-Ghost-Echo (`_ghost_root`/`_ghost_mat`, keine Collider, shared Mesh) ein, das beim `_explode()` mitsprengt; `_pop()` nutzt `_weird_scale` als Basis. Rein visuell, Raycast/Drag bleiben intakt.
 - **Auto-Hammer-Performance (Lv 23+):** In `Crate3DView.auto_hit` sind Raycast-Surface-Snap, Decal, Jolt, Pop und Label auf `AUTO_FX_INTERVAL = 0.18 s`
   gedrosselt (`show_fx`; sonst nur Schaden+`struck`), Auto-Labels klein (`tiny=true`, 52 px statt 96), `_hit_labels` max 8.
   `GameScreen`: `_fx_labels` max 8 (Coin-Floats + CRIT-Pops), Partikel-Emitter-Cap 8/4 (`_spawn_confetti`), Auto-Coin-Floats gebündelt alle 0,16 s
@@ -139,7 +140,7 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - **Horizont & Sammlung:** HUD zeigt `NEXT: …` (`LevelGenerator.next_milestone(level, AUTOCLICKER_UNLOCK_LEVEL())`); Menü zeigt `COLLECTION X/25`
   + 25 ●/○ (`GameState.collected`, gefüllt durch `record_break(level, model_index)`); `max_unlocked` = nächste Kiste;
   Menü-Madness-Tier alle 4 Kisten (`madness_tier()`).
-- **Shop nur im Spiel:** SHOP-Button öffnet `ShopPanel` in `_fx`; `_shop_open` pausiert in `game.gd._process` Auto-Hammer & Momentum (sowie Treffer via Overlay).
+- **Shop nur im Spiel, aber immer erreichbar:** SHOP-Button ist nie disabled (auch in Explosion/Feier) und öffnet `ShopPanel` in `_fx`; `_shop_open` pausiert in `game.gd._process` Auto-Hammer & Momentum (sowie Treffer via Overlay). Läuft während offenem Shop der Nächste-Kiste-Timer (`flow_delay`) ab, merkt sich `_pending_next_level` das Ziel und `_close_shop` startet die nächste Kiste erst nach dem Schließen.
   Kein Workshop-Screen im Menü. Buttons: SHOP + AI TIP. **Kein MAX/Level-Cap:** `can_buy_any`/SHOP · BUY! berücksichtigt auch die Auto-Module
   (nur wenn Kiste 6 frei); alle Auto-Upgrades sind endlos kaufbar und zeigen immer einen Buy-Button.
 - **Look:** Candy/Pastell (Pink→Violett→Cyan), weiße Karten, glänzende Materialien, dicke Konturen, englische Default-Sprache.
@@ -157,7 +158,7 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   v1-Migration (`idle.autoclicker` → `upgrades.autoclicker`); alte Saves: neue Modul-Keys default 0.
 - `scripts/level_generator.gd` — `tier_for`, `crate_type_for`, `base_hp_for`, `generate(level) -> {level,tier,type,hp,coins_per_hit,break_bonus}`,
   `hit_coins(data, coin_mult, momentum_mult, crit, auto)`, `break_coins(data, coin_mult)`, `next_milestone(level, autoclicker_unlock)`,
-  `weirdness_for(level)` (0 → 1 für Late-Game-Artefakte).
+  `weirdness_for(level)` (0 → 1 für Late-Game-Artefakte), `crate_flow_delay_for(level)` (1,04 s → 0,12 s Late-Game-Flow).
 - `scripts/crack_crate.gd` — `hp_max/hp/damage_done/broken`, `setup(data)`, `apply_hit(damage)`, `is_solved()`.
 - `scripts/llm_coach.gd` — optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip; offline Fallback; kein `stars`-Zugriff mehr).
 - `scripts/crate_library.gd` — GLB-Lader + sequenzielle Modellwahl (`index_for_level`), `count()`, `name_of()`, `display_name()`, `style_for_index()`.
@@ -166,7 +167,8 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
   Press→`_strike_at`, Drag→`_pointer_move`, `auto_hit()` (FX/Raycast auf `AUTO_FX_INTERVAL = 0.18 s`, `show_fx`; Auto-Labels `tiny` 52 px,
   `_hit_labels` max 8); `_apply_strike(hit_local, is_auto, crit, damage, fx_allowed=true)` → `crate.apply_hit` + Decal/Label/Jolt/Pop/Explode;
   Glint (`_spawn_glint/_clear_glint/_update_glint`), Decal-Billboards (`_update_billboards`), `_surface_point`, `_face_sample_local`,
-  `_visible_faces`, `_camera_offset_point`, `_get_glint_texture()`, `_explode()`, `set_madness()` nur Glow, `set_palette_index(i, type)`;
+  `_visible_faces`, `_camera_offset_point`, `_get_glint_texture()`, `_explode()` (skaliert `explode_duration`), `set_madness()` nur Glow,
+  `set_weirdness(w, level_seed)` → `_weird_scale/_weird_tilt/_weird_offset` + `_build_ghost_echo()` (Late-Game-Kisten-Weirdness), `set_palette_index(i, type)`;
   `set_style()` + `_apply_style/_build_style_post/_apply_realistic_materials`; Zoom `_set_zoom/_zoom_by/_touch_distance`, `_zoom_target`, `remembered_zoom`.
 - `scripts/shop_panel.gd` — `ShopPanel(crate_number)`: Header (Titel, ◆-Balance, CLOSE), Scroll mit Upgrades (Hammer, Feinere Späne),
   Auto-Hammer-Panel (gesperrt bis Kiste 6 → „Unlocks at crate 6"), Speed-Zeile (`_fmt_interval`: 2/3/4/5 Nachkommastellen, `next: <zeit> s`) und
@@ -186,10 +188,10 @@ Nach visuellen Änderungen Renderer-Harness/Screenshot mit `DISPLAY=:0` prüfen 
 - `scripts/loc.gd` — EN/DE-Wörterbuch (`Loc.t`), Default `en`.
 - `scripts/menu3d.gd` — `MenuCrateField`: Candy-Gradient + SubViewport mit 18–46 rotierenden Kisten aus `CrateLibrary`, Kugeln, Explosionen/Respawn nach `madness_tier()`.
 - `scripts/ui_kit.gd`, `scripts/juice_button.gd`, `scripts/main.gd` — Candy-UI, Button-Feder, Router/Theme/Sparkles.
-- `tests/test_core.gd` — Headless-Tests (147 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
+- `tests/test_core.gd` — Headless-Tests (152 Checks: Generator/Typen/HP, Meilensteine, CrackCrate-HP, Coin-Mathe, Upgrades/Preise,
   cheapest_upgrade_price/can_buy_any, Momentum, Starter-Ökonomie nach Kiste 2, Fortschritt/Sammlung, Idle/Save/v1-Migration,
   Auto-Hammer-Unlock, endlose Speed-Skalierung ohne Cap (Lv 1/2/23/24/25/60), Heavy/Auto-Glint/Twin-Module + Preise + Endlos-Skalierung
-  + Alt-Save-Defaults, Auto-Cracker-Buffs + Tier-Skalierung, Weirdness-Verlauf + Visual-Glitch-Default, Stil-Mapping), `quit(1)` bei Fail.
+  + Alt-Save-Defaults, Auto-Cracker-Buffs + Tier-Skalierung, Weirdness-Verlauf + Kisten-Flow-Delay (1,04→0,12 s) + Visual-Glitch-Default, Stil-Mapping), `quit(1)` bei Fail.
 - Entfernt (nicht wieder anlegen ohne Grund): `scripts/hint_ai.gd`, `scripts/screens/workshop.gd`, `scripts/level_select.gd`,
   `scripts/rhythm_*`, `scripts/stop_*`, `scripts/lock_view.gd`, Sonar/Frost-Items, Timer/Sterne/Fail-Overlay, `wrong.wav`;
   **keine** Fake-Crash-/Error-Dialoge oder UI-Korruption (Nutzer will nur rein grafische Artefakte, keine Unterbrechungen).

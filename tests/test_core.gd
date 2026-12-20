@@ -329,6 +329,11 @@ func _test_glitches() -> void:
 	check(LG.weirdness_for(20) > 0.0 and LG.weirdness_for(20) < 0.2, "Weirdness Kiste 20 niedrig")
 	check(is_equal_approx(LG.weirdness_for(140), 1.0), "Weirdness ab Kiste 140 = 1")
 	check(is_equal_approx(LG.weirdness_for(190), 1.0), "Weirdness Kiste 190 bleibt 1")
+	check(is_equal_approx(LG.crate_flow_delay_for(1), 1.04), "Kisten-Flow frueh: 1.04 s")
+	check(is_equal_approx(LG.crate_flow_delay_for(140), 0.26), "Kisten-Flow Kiste 140: 0.26 s")
+	check(LG.crate_flow_delay_for(200) < 0.26 and LG.crate_flow_delay_for(200) > 0.12, "Kisten-Flow sinkt ab Kiste 140 weiter")
+	check(LG.crate_flow_delay_for(360) >= 0.12 and LG.crate_flow_delay_for(360) < 0.125, "Kisten-Flow Kiste 360: ~0.12 s")
+	check(is_equal_approx(LG.crate_flow_delay_for(999), 0.12), "Kisten-Flow bleibt am 0.12-s-Floor")
 	var gs = GameStateScript.new()
 	gs.save_path = "user://test_save.json"
 	check(bool(gs.settings.get("glitches", false)), "Visual-Glitch-Setting default an")

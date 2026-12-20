@@ -43,6 +43,7 @@ var _shop_ready: bool = false
 var _overlay: Control
 var _shop_panel: ShopPanel
 var _shop_open: bool = false
+var _pending_next_level: int = 0
 var _auto_t: float = 0.0
 var _auto_swing: int = 0
 var _auto_crit_sfx_cd: float = 0.0
@@ -103,6 +104,7 @@ func _start_crate(lvl: int) -> void:
 	_overlay = null
 	_shop_panel = null
 	_shop_open = false
+	_pending_next_level = 0
 	_stage = Control.new()
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_stage)
@@ -247,6 +249,8 @@ func _build_ui() -> void:
 	crate3d.set_palette_index(crate_number, ctype)
 	crate3d.set_style(crate_style)
 	crate3d.set_madness(_madness_active)
+	crate3d.set_weirdness(_weirdness(), crate_number)
+	crate3d.explode_duration = minf(0.92, LevelGenerator.crate_flow_delay_for(crate_number) * 0.9)
 	crate3d.struck.connect(_on_struck)
 	crate3d.glint_appeared.connect(_on_glint_appeared)
 	center.add_child(crate3d)
@@ -484,7 +488,7 @@ func _on_collect_cash() -> void:
 func _update_shop_ready() -> void:
 	if _btn_shop == null or not is_instance_valid(_btn_shop):
 		return
-	var ready := not finished and not resolving and not _shop_open and GameState.can_buy_any(crate_number)
+	var ready := not _shop_open and GameState.can_buy_any(crate_number)
 	if ready == _shop_ready:
 		return
 	_shop_ready = ready
@@ -516,11 +520,11 @@ func _hide_tap_callout() -> void:
 	_tap_callout = null
 
 func _refresh_buttons() -> void:
-	var dis := finished or resolving
+	# SHOP bleibt immer erreichbar (auch waehrend Explosion/Feier); nur AI TIP pausiert.
 	if _btn_shop != null and is_instance_valid(_btn_shop):
-		_btn_shop.disabled = dis
+		_btn_shop.disabled = false
 	if _btn_tip != null and is_instance_valid(_btn_tip):
-		_btn_tip.disabled = dis
+		_btn_tip.disabled = finished or resolving or _shop_open
 
 # --- Treffer-Feedback ------------------------------------------------------
 
@@ -668,31 +672,35 @@ func _on_crate_broken() -> void:
 	var tier_up := next_tier > int(data.get("tier", 0))
 	var mega := ctype == "tnt" or ctype == "golden" or crate_number % 5 == 0 or _madness_active
 	var strength := 22.0 if ctype == "tnt" else (18.0 if mega else 15.0)
+	var flow_delay := LevelGenerator.crate_flow_delay_for(crate_number)
 	GameState.play_sfx("crack", 1.0, -1.0)
-	get_tree().create_timer(0.12).timeout.connect(func() -> void:
+	get_tree().create_timer(minf(0.12, flow_delay * 0.35)).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			GameState.play_sfx("win", 1.0, -3.0))
 	if ctype == "tnt" or ctype == "golden":
 		GameState.play_sfx("powerup", 1.2, -4.0)
 	if is_new:
 		GameState.play_sfx("powerup", 1.35, -6.0)
-	_shake(strength, 0.34)
-	_hitstop(0.05)
+	_shake(strength, minf(0.34, maxf(0.08, flow_delay)))
+	_hitstop(minf(0.05, flow_delay * 0.2))
 	_vibrate(32)
-	_flash_color(Color(1.0, 0.9, 0.55), 0.38, 0.45)
+	_flash_color(Color(1.0, 0.9, 0.55), 0.38, minf(0.45, maxf(0.08, flow_delay)))
 	_spawn_confetti(_crate_screen_pos(), 90, 980.0)
 	if mega:
 		_mega_explosion()
 	if _hint_label != null and is_instance_valid(_hint_label):
 		_hint_label.text = ""
 	_refresh_buttons()
-	_celebrate(ctype, _crate_gain, mega, is_new, model_index, collection_complete, tier_up, next_tier)
+	_celebrate(ctype, _crate_gain, mega, is_new, model_index, collection_complete, tier_up, next_tier, flow_delay)
 	var next_level := crate_number + 1
-	get_tree().create_timer(1.04).timeout.connect(func() -> void:
+	get_tree().create_timer(flow_delay).timeout.connect(func() -> void:
 		if is_instance_valid(self) and is_inside_tree() and crate_number == next_level - 1:
-			_start_crate(next_level))
+			if _shop_open:
+				_pending_next_level = next_level
+			else:
+				_start_crate(next_level))
 
-func _celebrate(ctype: String, total_gain: int, mega: bool, is_new: bool = false, model_index: int = -1, collection_complete: bool = false, tier_up: bool = false, next_tier: int = 0) -> void:
+func _celebrate(ctype: String, total_gain: int, mega: bool, is_new: bool = false, model_index: int = -1, collection_complete: bool = false, tier_up: bool = false, next_tier: int = 0, delay: float = 1.04) -> void:
 	var layer := Control.new()
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx.add_child(layer)
@@ -741,16 +749,20 @@ func _celebrate(ctype: String, total_gain: int, mega: bool, is_new: bool = false
 	_thick_outline(bl, 8)
 	v.add_child(bl)
 	layer.modulate.a = 0.0
+	var total := maxf(0.12, delay - 0.14)
+	var fin := minf(0.08, total * 0.12)
+	var fout := minf(0.18, total * 0.24)
+	var hold := maxf(0.02, total - fin - fout)
 	var tw := layer.create_tween()
-	tw.tween_property(layer, "modulate:a", 1.0, 0.08)
-	tw.tween_interval(0.64)
-	tw.tween_property(layer, "modulate:a", 0.0, 0.18)
+	tw.tween_property(layer, "modulate:a", 1.0, fin)
+	tw.tween_interval(hold)
+	tw.tween_property(layer, "modulate:a", 0.0, fout)
 	tw.tween_callback(layer.queue_free)
 
 # --- Shop / AI Tip ---------------------------------------------------------
 
 func _on_shop_pressed() -> void:
-	if _shop_open or finished or resolving or _overlay != null:
+	if _shop_open or _overlay != null:
 		return
 	_shop_open = true
 	_shop_panel = ShopPanel.new(crate_number)
@@ -770,6 +782,10 @@ func _close_shop() -> void:
 	_shop_open = false
 	_apply_damage_stats()
 	_refresh_buttons()
+	if _pending_next_level > 0:
+		var lvl := _pending_next_level
+		_pending_next_level = 0
+		_start_crate(lvl)
 
 func _on_tip_pressed() -> void:
 	if finished or resolving or _shop_open or coach == null:

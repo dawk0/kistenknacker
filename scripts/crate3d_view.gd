@@ -60,6 +60,15 @@ var yaw: float = YAW
 var pitch: float = PITCH
 var manual_damage: int = 1
 var auto_damage: int = 1
+var explode_duration: float = 0.92
+var weirdness: float = 0.0
+var _weird_seed: int = 1
+var _weird_scale: Vector3 = Vector3.ONE
+var _weird_tilt: Vector3 = Vector3.ZERO
+var _weird_offset: Vector3 = Vector3.ZERO
+var _ghost_root: Node3D
+var _ghost_mat: StandardMaterial3D
+var _ghost_base_pos: Vector3 = Vector3.ZERO
 
 var _container: SubViewportContainer
 var _viewport: SubViewport
@@ -123,12 +132,40 @@ func set_madness(on: bool) -> void:
 	## Madness-Modus: Regenbogen-Gluehen pulsiert (Kiste dreht sich NICHT von allein).
 	_madness = on
 
+func set_weirdness(w: float, level_seed: int = 1) -> void:
+	## Late-Game: die Kiste selbst wird kaputt — verzerrte Proportionen, Schieflage,
+	## Versatz und (ab ~0,25) ein flackerndes Neon-Ghost-Echo. Rein visuell, Raycast/Drag bleiben intakt.
+	weirdness = clampf(w, 0.0, 1.0)
+	_weird_seed = level_seed
+	if weirdness <= 0.02:
+		_weird_scale = Vector3.ONE
+		_weird_tilt = Vector3.ZERO
+		_weird_offset = Vector3.ZERO
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = level_seed * 7919 + 131
+	var s := weirdness * 0.38
+	_weird_scale = Vector3(
+		clampf(1.0 + rng.randf_range(-s, s), 0.62, 1.55),
+		clampf(1.0 + rng.randf_range(-s, s), 0.62, 1.55),
+		clampf(1.0 + rng.randf_range(-s, s), 0.62, 1.55))
+	_weird_tilt = Vector3(
+		rng.randf_range(-0.18, 0.18) * weirdness,
+		rng.randf_range(-0.18, 0.18) * weirdness,
+		rng.randf_range(-0.28, 0.28) * weirdness)
+	_weird_offset = Vector3(
+		rng.randf_range(-0.10, 0.10) * weirdness,
+		rng.randf_range(-0.08, 0.08) * weirdness,
+		0.0)
+
 func _ready() -> void:
 	_zoom = clampf(remembered_zoom, ZOOM_MIN, ZOOM_MAX)
 	_zoom_target = _zoom
 	_build_viewport()
 	_build_environment()
 	_build_model()
+	if _root != null:
+		_root.scale = _weird_scale
 	_apply_style()
 
 # --- Szenenaufbau ---------------------------------------------------------
@@ -246,7 +283,39 @@ func _build_model() -> void:
 			cs.shape = shape
 			body.add_child(cs)
 			mi.add_child(body)
+	if weirdness > 0.25:
+		_build_ghost_echo(collected, center)
 	inst.free()
+
+func _build_ghost_echo(collected: Array, center: Vector3) -> void:
+	## Kaputtes Neon-Echo der Kiste: leicht versetzt/verkippt, flackert und verschwindet beim Bruch mit.
+	if _root == null or collected.is_empty():
+		return
+	_ghost_root = Node3D.new()
+	_root.add_child(_ghost_root)
+	_ghost_mat = StandardMaterial3D.new()
+	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var hue := 0.52 if (_weird_seed % 2 == 0) else 0.88
+	_ghost_mat.albedo_color = Color.from_hsv(hue, 0.78, 1.0, 0.18 + 0.20 * weirdness)
+	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for item in collected:
+		var src: MeshInstance3D = item["mi"]
+		if src == null or src.mesh == null:
+			continue
+		var gm := MeshInstance3D.new()
+		gm.mesh = src.mesh
+		gm.material_override = _ghost_mat
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var t: Transform3D = item["xf"]
+		gm.transform = Transform3D(t.basis, t.origin - center)
+		_ghost_root.add_child(gm)
+	var echo := 0.12 + 0.18 * weirdness
+	var side := 1.0 if (_weird_seed % 2 == 0) else -1.0
+	_ghost_base_pos = Vector3(echo * side, -echo * 0.45, echo * 0.35)
+	_ghost_root.position = _ghost_base_pos
+	_ghost_root.rotation = Vector3(0.16 * weirdness, 0.24 * weirdness * side, 0.20 * weirdness)
+	_ghost_root.scale = Vector3(1.0 + 0.04 * weirdness, 1.0 - 0.03 * weirdness, 1.0)
 
 func _collect_meshes(node: Node, xf: Transform3D, out: Array) -> void:
 	var cur := xf
@@ -444,11 +513,18 @@ func _process(delta: float) -> void:
 		_jolt_amp = 0.0
 	if _root != null:
 		if _opened:
-			_root.rotation = Vector3(pitch, yaw, 0.0)
-			_root.position = Vector3.ZERO
+			_root.rotation = Vector3(pitch + _weird_tilt.x, yaw + _weird_tilt.y, _weird_tilt.z)
+			_root.position = _weird_offset
 		else:
-			_root.rotation = Vector3(pitch + jitter.x, yaw + jitter.y, jitter.z)
-			_root.position = Vector3(jpos.x, jpos.y + sin(_t * 1.2) * 0.04, 0.0)
+			var wob := 0.0
+			if weirdness > 0.02:
+				wob = sin(_t * (2.4 + weirdness * 4.0) + float(_weird_seed) * 0.7) * 0.04 * weirdness
+			_root.rotation = Vector3(pitch + jitter.x + _weird_tilt.x, yaw + jitter.y + _weird_tilt.y, jitter.z + _weird_tilt.z)
+			_root.position = Vector3(_weird_offset.x + jpos.x, _weird_offset.y + jpos.y + sin(_t * 1.2) * 0.04 + wob, _weird_offset.z)
+	if _ghost_root != null and is_instance_valid(_ghost_root) and _ghost_mat != null and not _opened and weirdness > 0.25:
+		var flick := 0.55 + 0.45 * sin(_t * (8.0 + weirdness * 10.0) + float(_weird_seed) * 0.9)
+		_ghost_mat.albedo_color.a = (0.18 + 0.22 * weirdness) * flick
+		_ghost_root.position = _ghost_base_pos * (0.72 + 0.28 * flick)
 	if _madness and not _opened and _glow != null:
 		_glow.light_color = Color.from_hsv(fmod(_t * 0.35, 1.0), 0.7, 1.0)
 		_glow.light_energy = 2.2 + 1.0 * sin(_t * 9.0)
@@ -628,9 +704,10 @@ func _show_hit_label(p_local: Vector3, text: String, color: Color, big: bool, ti
 func _pop(amount: float) -> void:
 	if _root == null:
 		return
+	var base := _weird_scale if weirdness > 0.02 else Vector3.ONE
 	var tw := create_tween()
-	tw.tween_property(_root, "scale", Vector3.ONE * amount, 0.04)
-	tw.tween_property(_root, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_root, "scale", base * amount, 0.04)
+	tw.tween_property(_root, "scale", base, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 # --- Eingabe: Press = sofortiger Schlag, Drag = drehen (User) -------------
 
@@ -855,8 +932,17 @@ func _explode() -> void:
 	## Kiste zerfaellt in ihre einzelnen Modell-Bauteile: fliegen, taumeln, fallen, schrumpfen.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = model_index * 7919 + 31
-	var dur := 0.92
+	var dur := maxf(0.08, explode_duration)
+	var fly_t := dur * 0.48
+	var fall_t := maxf(0.01, dur - fly_t)
+	var shrink_delay := dur * 0.41
+	var shrink_t := maxf(0.01, dur - shrink_delay)
 	_clear_decals()
+	if _ghost_root != null and is_instance_valid(_ghost_root):
+		var gtw := _ghost_root.create_tween().set_parallel(true)
+		gtw.tween_property(_ghost_root, "position", _ghost_root.position + Vector3(1.6, 1.2, 0.5), dur)
+		gtw.tween_property(_ghost_root, "rotation", _ghost_root.rotation + Vector3(2.5, -3.5, 1.8), dur)
+		gtw.tween_property(_ghost_root, "scale", Vector3.ONE * 0.02, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	for part in _parts:
 		var pivot: Node3D = part["node"]
 		if not is_instance_valid(pivot):
@@ -870,8 +956,8 @@ func _explode() -> void:
 		var fall := target + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-2.9, -1.7), rng.randf_range(-0.4, 0.8))
 		var spin := Vector3(rng.randf_range(-7.0, 7.0), rng.randf_range(-7.0, 7.0), rng.randf_range(-7.0, 7.0))
 		var tw_pos := pivot.create_tween()
-		tw_pos.tween_property(pivot, "position", target, 0.44).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw_pos.tween_property(pivot, "position", fall, dur - 0.44).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw_pos.tween_property(pivot, "position", target, fly_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw_pos.tween_property(pivot, "position", fall, fall_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		var tw_rot := pivot.create_tween().set_parallel(true)
 		tw_rot.tween_property(pivot, "rotation", home_rot + spin, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw_rot.tween_property(pivot, "scale", Vector3.ONE * 0.01, dur - 0.38).set_delay(0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw_rot.tween_property(pivot, "scale", Vector3.ONE * 0.01, shrink_t).set_delay(shrink_delay).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
