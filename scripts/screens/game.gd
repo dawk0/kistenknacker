@@ -363,8 +363,8 @@ func _process(delta: float) -> void:
 			_auto_swing += 1
 			var every := GameState.auto_crit_every()
 			var is_crit := every > 0 and (_auto_swing % every == 0)
-			var bonus := GameState.auto_power_bonus()
-			crate3d.auto_hit(is_crit, bonus)
+			var bonus := GameState.auto_hammer_bonus()
+			crate3d.auto_hit(is_crit, bonus, 1.0, GameState.auto_crit_mult())
 			if finished or resolving or _shop_open:
 				return
 			for i in GameState.auto_twin_hits():

@@ -254,37 +254,47 @@ func _test_idle_and_save() -> void:
 func _test_auto_hammer_modules() -> void:
 	var gs = GameStateScript.new()
 	gs.save_path = "user://test_save.json"
-	# --- Speed: Lv 18 / 0.12 s Cap, keine toten Kaeufe ---
-	gs.upgrades["autoclicker"] = 17
-	check(gs.autoclicker_interval() > gs.AUTOCLICKER_MIN_INTERVAL, "Auto-Hammer Lv 17 noch ueber Min-Intervall")
+	# --- Speed: endlos, 0.05-s-Tempo-Limit, danach +1 Auto-Schaden pro Stufe ---
+	gs.upgrades["autoclicker"] = 23
+	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_BASE_INTERVAL * pow(gs.AUTOCLICKER_SPEEDUP, 22.0)), "Auto-Hammer Lv 23 am Speed-Limit (0.0504 s)")
+	gs.upgrades["autoclicker"] = 24
+	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Auto-Hammer Lv 24 bei 0.05 s")
+	check(gs.auto_overflow_damage() == 1 and gs.auto_damage_per_hit() == gs.damage_per_hit() + 1, "Ab Lv 24: +1 Auto-Schaden pro Speed-Stufe")
 	gs.splitters = gs.upgrade_price("autoclicker")
-	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer Lv 18 kaufbar")
-	check(gs.upgrade_maxed("autoclicker") and is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Auto-Hammer Lv 18 erreicht 0.12s-Cap")
-	gs.splitters = 999999
-	check(not gs.buy_upgrade("autoclicker", 6), "Kein toter Auto-Hammer-Kauf ueber Lv 18")
+	var lv_before_speed: int = gs.upgrade_level("autoclicker")
+	check(gs.buy_upgrade("autoclicker", 6) and gs.upgrade_level("autoclicker") == lv_before_speed + 1, "Auto-Hammer kaufbar ueber Lv 24 hinaus (kein MAX)")
+	check(gs.auto_overflow_damage() == 2 and gs.auto_hammer_bonus() == 2, "Lv 25: +2 Overflow-Schaden im Auto-Bonus")
+	gs.upgrades["autoclicker"] = 60
+	check(is_equal_approx(gs.autoclicker_interval(), gs.AUTOCLICKER_MIN_INTERVAL), "Speed bleibt am 0.05-s-Limit, Level zaehlt weiter")
+	check(gs.auto_overflow_damage() == 37, "Lv 60: +37 Overflow-Schaden (endlos)")
 	# --- Heavy Auto-Hammer ---
+	gs.upgrades["autoclicker"] = 0
 	gs.upgrades["auto_power"] = 0
 	check(gs.auto_damage_per_hit() == gs.damage_per_hit(), "Auto-Schaden = Hammer-Schaden initial")
 	check(not gs.buy_upgrade("auto_power", 5), "Heavy Auto-Hammer gesperrt vor Kiste 6")
+	gs.splitters = 99999999
 	check(gs.buy_upgrade("auto_power", 6), "Heavy Auto-Hammer ab Kiste 6 kaufbar")
 	check(gs.auto_power_bonus() == 1 and gs.auto_damage_per_hit() == gs.damage_per_hit() + 1, "Heavy Auto-Hammer: +1 Auto-Schaden")
 	check(gs.upgrade_price("auto_power") == 54, "Heavy Auto-Hammer Preis steigt (54)")
-	# --- Auto Glint ---
+	# --- Auto Glint: endlos, Lv4 jeder Hit Crit, danach +1x Multiplikator ---
 	gs.upgrades["auto_crit"] = 0
-	check(gs.auto_crit_every() == 0, "Auto-Glint initial aus")
+	check(gs.auto_crit_every() == 0 and gs.auto_crit_mult() == 3, "Auto-Glint initial aus (x3)")
 	check(not gs.buy_upgrade("auto_crit", 5), "Auto-Glint gesperrt vor Kiste 6")
 	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 4, "Auto-Glint Lv 1: jeder 4. Hit Crit")
 	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 3, "Auto-Glint Lv 2: jeder 3. Hit Crit")
 	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 2, "Auto-Glint Lv 3: jeder 2. Hit Crit")
-	check(gs.upgrade_maxed("auto_crit") and not gs.buy_upgrade("auto_crit", 6), "Auto-Glint max Lv 3")
-	check(gs.upgrade_price("auto_crit") == 639, "Auto-Glint Preis nach Lv 3 = 639")
-	# --- Twin Hammers ---
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 1 and gs.auto_crit_mult() == 3, "Auto-Glint Lv 4: jeder Hit Crit x3")
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 1 and gs.auto_crit_mult() == 4, "Auto-Glint Lv 5: jeder Hit Crit x4 (kein MAX)")
+	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_mult() == 5, "Auto-Glint Lv 6: Crit x5 (endlos)")
+	check(gs.upgrade_price("auto_crit") > 290, "Auto-Glint-Preis steigt ueber Lv 3 hinaus")
+	# --- Twin Hammers: endlos +1 Extra-Treffer pro Stufe ---
 	gs.upgrades["auto_twin"] = 0
 	check(gs.auto_twin_hits() == 0, "Twin Hammers initial 0")
 	check(not gs.buy_upgrade("auto_twin", 5), "Twin Hammers gesperrt vor Kiste 6")
 	check(gs.buy_upgrade("auto_twin", 6) and gs.auto_twin_hits() == 1, "Twin Hammers Lv 1: +1 Extra-Hit")
 	check(gs.buy_upgrade("auto_twin", 6) and gs.auto_twin_hits() == 2, "Twin Hammers Lv 2: +2 Extra-Hits")
-	check(gs.upgrade_maxed("auto_twin") and not gs.buy_upgrade("auto_twin", 6), "Twin Hammers max Lv 2")
+	check(gs.buy_upgrade("auto_twin", 6) and gs.auto_twin_hits() == 3, "Twin Hammers Lv 3: +3 Extra-Hits (kein MAX)")
+	check(gs.auto_twin_hits() == gs.upgrade_level("auto_twin"), "Twin-Hits = Level (endlos)")
 	check(gs.upgrade_price("auto_twin") > 225, "Twin-Hammers-Preis steigt nach Lv 2")
 	# --- Alte Saves bekommen neue Modul-Keys mit 0 ---
 	var saved_up: Dictionary = {"damage": 1, "coin": 0, "autoclicker": 4}

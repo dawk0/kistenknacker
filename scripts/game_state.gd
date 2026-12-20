@@ -20,11 +20,9 @@ const UPGRADE_GROWTH := {
 const AUTO_UPGRADE_KEYS := ["autoclicker", "auto_power", "auto_crit", "auto_twin"]
 const AUTOCLICKER_UNLOCK_LEVEL := 6
 const AUTOCLICKER_BASE_INTERVAL := 1.8
-const AUTOCLICKER_MIN_INTERVAL := 0.12
+const AUTOCLICKER_MIN_INTERVAL := 0.05
 const AUTOCLICKER_SPEEDUP := 0.85
-const AUTOCLICKER_MAX_LEVEL := 18
-const AUTO_CRIT_MAX_LEVEL := 3
-const AUTO_TWIN_MAX_LEVEL := 2
+const AUTOCLICKER_SPEED_CAP_LEVEL := 23
 const AUTO_TWIN_DAMAGE_MULT := 0.5
 const COIN_UPGRADE_STEP := 0.25
 const MOMENTUM_MAX := 5.0
@@ -142,21 +140,6 @@ func has_upgrade(key: String) -> bool:
 func is_auto_upgrade(key: String) -> bool:
 	return AUTO_UPGRADE_KEYS.has(key)
 
-func upgrade_max_level(key: String) -> int:
-	## Max-Level fuer gedeckelte Upgrades (0 = unbegrenzt).
-	match key:
-		"autoclicker":
-			return AUTOCLICKER_MAX_LEVEL
-		"auto_crit":
-			return AUTO_CRIT_MAX_LEVEL
-		"auto_twin":
-			return AUTO_TWIN_MAX_LEVEL
-	return 0
-
-func upgrade_maxed(key: String) -> bool:
-	var mx := upgrade_max_level(key)
-	return mx > 0 and upgrade_level(key) >= mx
-
 func upgrade_price(key: String) -> int:
 	var base: int = int(UPGRADE_BASE.get(key, 100))
 	var growth: float = float(UPGRADE_GROWTH.get(key, 2.0))
@@ -166,8 +149,6 @@ func buy_upgrade(key: String, current_crate: int = 0) -> bool:
 	if not has_upgrade(key):
 		return false
 	if is_auto_upgrade(key) and not autoclicker_unlocked(current_crate):
-		return false
-	if upgrade_maxed(key):
 		return false
 	var price := upgrade_price(key)
 	if splitters < price:
@@ -179,17 +160,14 @@ func buy_upgrade(key: String, current_crate: int = 0) -> bool:
 
 func cheapest_upgrade_price(current_crate: int = 1) -> int:
 	## Billigstes aktuell verfügbares Upgrade (für den "SHOP · BUY!"-Hinweis im HUD).
-	var best := 2147483647
-	for key in ["damage", "coin"]:
-		if not upgrade_maxed(key):
-			best = mini(best, upgrade_price(key))
+	var best := mini(upgrade_price("damage"), upgrade_price("coin"))
 	if autoclicker_unlocked(current_crate):
 		for key in AUTO_UPGRADE_KEYS:
-			if not upgrade_maxed(key):
-				best = mini(best, upgrade_price(key))
-	for key in ["automat", "value", "offline"]:
-		best = mini(best, upgrade_price(key))
-	return best if best < 2147483647 else 0
+			best = mini(best, upgrade_price(key))
+	best = mini(best, upgrade_price("automat"))
+	best = mini(best, upgrade_price("value"))
+	best = mini(best, upgrade_price("offline"))
+	return best
 
 func can_buy_any(current_crate: int = 1) -> bool:
 	var best := cheapest_upgrade_price(current_crate)
@@ -201,20 +179,33 @@ func damage_per_hit() -> int:
 func auto_power_bonus() -> int:
 	return int(upgrades.get("auto_power", 0))
 
+func auto_overflow_damage() -> int:
+	## Ab Lv 24 (0,05-s-Tempo-Limit) bringt jede weitere Speed-Stufe +1 Auto-Schaden (endlos).
+	return maxi(0, int(upgrades.get("autoclicker", 0)) - AUTOCLICKER_SPEED_CAP_LEVEL)
+
+func auto_hammer_bonus() -> int:
+	## Bonus-Schaden eines Auto-Treffers: Heavy Auto-Hammer + Speed-Overflow.
+	return auto_power_bonus() + auto_overflow_damage()
+
 func auto_damage_per_hit() -> int:
-	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Heavy-Auto-Hammer-Bonus.
-	return damage_per_hit() + auto_power_bonus()
+	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Modul-Boni.
+	return damage_per_hit() + auto_hammer_bonus()
 
 func auto_crit_every() -> int:
-	## Jeder N-te Auto-Hit wird zum 3x-Crit; 0 = kein Auto-Glint.
+	## Jeder N-te Auto-Hit wird zum Crit: Lv1=4, Lv2=3, Lv3=2, Lv4+=1 (jeder Hit); 0 = aus.
 	var lv := int(upgrades.get("auto_crit", 0))
 	if lv <= 0:
 		return 0
-	return maxi(2, 5 - lv)
+	return maxi(1, 5 - lv)
+
+func auto_crit_mult() -> int:
+	## Crit-Multiplikator der Auto-Glints: x3 bis Lv4, danach +1 pro Stufe (endlos).
+	var lv := int(upgrades.get("auto_crit", 0))
+	return maxi(3, lv - 1)
 
 func auto_twin_hits() -> int:
-	## Zusaetzliche Auto-Treffer pro Schwung (Twin Hammers), jeweils mit 50 % Schaden.
-	return clampi(int(upgrades.get("auto_twin", 0)), 0, AUTO_TWIN_MAX_LEVEL)
+	## Zusaetzliche Auto-Treffer pro Schwung (Twin Hammers), endlos +1 pro Stufe, je 50 % Schaden.
+	return maxi(0, int(upgrades.get("auto_twin", 0)))
 
 func coin_multiplier() -> float:
 	return 1.0 + COIN_UPGRADE_STEP * float(upgrades.get("coin", 0))
@@ -224,8 +215,9 @@ func momentum_multiplier(momentum: float) -> float:
 	return 1.0 + clampf(momentum, 0.0, MOMENTUM_MAX) * MOMENTUM_STEP
 
 func autoclicker_interval() -> float:
-	## Sekunden zwischen automatischen Treffern (sinkt pro Stufe bis Lv 18 / 0,12 s).
-	var lv := mini(int(upgrades.get("autoclicker", 0)), AUTOCLICKER_MAX_LEVEL)
+	## Sekunden zwischen automatischen Treffern; sinkt pro Stufe bis 0,05 s (Lv 23/24).
+	## Ab Lv 24 bleibt das Tempo am Limit und jede weitere Stufe gibt +1 Auto-Schaden.
+	var lv := int(upgrades.get("autoclicker", 0))
 	if lv <= 0:
 		return 0.0
 	return maxf(AUTOCLICKER_MIN_INTERVAL, AUTOCLICKER_BASE_INTERVAL * pow(AUTOCLICKER_SPEEDUP, float(lv - 1)))

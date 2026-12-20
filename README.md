@@ -37,7 +37,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
   - **Fragile** (jede 6. Kiste): halbe HP (aufgerundet, min. 1) — schneller Breather.
   - **Golden** (jede 7. Kiste): **3× Bruch-Bonus**, goldene Palette + Titel.
   - **TNT** (jede 11. Kiste): **2× Bruch-Bonus** + Kettenexplosion/„TNT CHAIN!".
-- **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Ohne das Modul *Auto Glint* trifft der Auto-Hammer keine Crits; mit Auto Glint wird jeder N-te Auto-Hit zum 3× Crit (unabhängig vom Gold-Glint).
+- **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Ohne das Modul *Auto Glint* trifft der Auto-Hammer keine Crits; mit Auto Glint wird jeder N-te Auto-Hit zum Crit (3×, ab Lv 5 mit +1× Multiplikator pro Stufe; unabhängig vom Gold-Glint).
 - **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset) und **bleibt beim Kistenwechsel erhalten** (Carry-over: die nächste Kiste startet mit dem aufgebauten Momentum bzw. Madness-Zustand). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
 - **Splitters rollen hoch:** Der Kontostand springt nicht, sondern tickt animiert zum Zielwert hoch und poppt bei jedem Einkommen; Routine-Hits, Crit-Pop (`CRIT! ×3`-Stempel in 2D) und Brüche staffeln das Feedback. Die Feier zeigt eindeutig **`CRATE TOTAL +N`** und schlüsselt die Kiste auf: **`+X taps · +Y break`** (bei erstmaligem Modell zusätzlich `· +Z bonus`). Jeder Tap/Break/Bonus wird sofort gutgeschrieben; das Overlay ist die Summe der ganzen Kiste.
 - **Grafische Stile (7 Stil-Kisten im 25er-Set):**
@@ -59,11 +59,11 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 - **In-Game-Shop (SHOP-Button, pausiert Kiste, Momentum & Auto-Hammer):**
   - **Hammer** — +1 Schaden pro Tap; Preis `15 × 1,5^Lv`.
   - **Finer shavings** — +25 % Splitters pro Treffer; Preis `25 × 1,65^Lv`.
-  - **Auto-Hammer (Speed)** — ab **Kiste 6** freigeschaltet; Preis `25 × 1,6^Lv`. Trifft automatisch alle `max(0,12 s, 1,8 s × 0,85^(Lv−1))`, voller Hammer-Schaden, **halbe Splitters**. **Max Lv 18** (0,12-s-Cap); danach zeigt der Button `MAX` und nichts geht mehr verloren (keine toten Level). Ein bestehendes Lv-15-Save wird sofort schneller: 0,35 s → 0,185 s.
-  - **Auto-Hammer-Module** (im Shop unter `AUTO-HAMMER MODULES`, ebenfalls ab Kiste 6; `docs/screenshots/auto_hammer.png`):
-    - **Heavy Auto-Hammer** — Kosten `35 × 1,55^Lv` (35, 54, 84, …), **+1 Auto-Schaden pro Stufe** (unbegrenzt); Auto-Schaden = Hammer-Schaden + Bonus.
-    - **Auto Glint** — Kosten `60 × 2,2^Lv` (60, 132, 290), **max Lv 3**: jeder **4. / 3. / 2.** Auto-Hit wird zum **3× Crit** (×3 Schaden & Splitters).
-    - **Twin Hammers** — Kosten `90 × 2,5^Lv` (90, 225), **max Lv 2**: **+1 / +2 Extra-Auto-Treffer** pro Schwung mit je **50 % Schaden** (keine Extra-Crits).
+  - **Auto-Hammer (Speed)** — ab **Kiste 6**, **endlos ohne MAX**; Preis `25 × 1,6^Lv`. Trifft automatisch, voller Hammer-Schaden, **halbe Splitters**. Intervall `max(0,05 s, 1,8 s × 0,85^(Lv−1))`: Lv 23 = 0,0504 s, ab Lv 24 bleibt es bei **0,05 s** und jede weitere Stufe gibt **+1 Auto-Schaden** (`auto_overflow_damage()`). Es gibt immer einen kaufbaren Buy-Button. Bestehende Lv-15-Saves: 0,35 s → 0,185 s.
+  - **Auto-Hammer-Module** (im Shop unter `AUTO-HAMMER MODULES`, ebenfalls ab Kiste 6, alle endlos; `docs/screenshots/auto_hammer.png`):
+    - **Heavy Auto-Hammer** — Kosten `35 × 1,55^Lv` (35, 54, 84, …), **+1 Auto-Schaden pro Stufe** (unbegrenzt); Auto-Schaden = Hammer-Schaden + Heavy-Bonus + Speed-Overflow.
+    - **Auto Glint** — Kosten `60 × 2,2^Lv` (60, 132, 290, 639, …), **endlos**: Lv 1–4 → jeder **4. / 3. / 2. / 1.** Auto-Hit ist ein **3× Crit** (ab Lv 4 jeder Hit); ab Lv 5 steigt der Crit-Multiplikator **+1× pro Stufe** (Lv 5 = ×4, Lv 6 = ×5, …), Splitters ×3.
+    - **Twin Hammers** — Kosten `90 × 2,5^Lv` (90, 225, 563, …), **endlos**: **+1 Extra-Auto-Treffer pro Stufe** pro Schwung mit je **50 % Schaden** (Lv 3 = +3, Lv 5 = +5, …; keine Extra-Crits).
   - **Auto-Cracker (Idle):** Kasse (auch offline gefüllt, max. 2 h + 1 h pro „Night shift"), `COLLECT`-Button, Ausbau für Rate (+0,5 Kisten/Min, 120 × 2^Lv), Wert (+25 % pro Kiste, 150 × 2^Lv) und Offline-Kappe (100 × 2^Lv).
 - **Kein Fail-State:** Kein Timer, keine Sterne, kein Timeout-Overlay. Beim Bruch gibt es `CRATE CRACKED!` + Gesamt-Splitters (+ Bonus), bei Spezialkisten/Tier-Bumps/Madness zusätzlich „ALLES EXPLODIERT!" (Bonbon-Boxen, Konfetti-Bursts).
 - **Feedback-Budget (gegen Effekt-Überladung):** Routine-Hit = winzige Kiste-Pop/Jolt, 1,8 px Micro-Shake, 5 Krümel, leiser Sound, `+N`-Zahl; Crit = 7 px Shake (0,18 s), 35 ms Hitstop, 18 ms Vibration, 26 Partikel, Gold-Flash; Bruch = 15–22 px Shake (0,34 s), 50 ms Hitstop, 32 ms Vibration, 90 Partikel, Flash. **Accessibility:** *Reduce motion* schaltet Shake/Hitstop ab und reduziert Partikel; *Vibration* ist separat schaltbar (nur auf Mobile, Crit/Bruch).
@@ -116,7 +116,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 ```bash
 cd ~/Projekte/Kistenknacker
 
-# Logik-Tests (headless, 133 Checks)
+# Logik-Tests (headless, 139 Checks)
 ~/.local/bin/godot --headless --path . -s res://tests/test_core.gd
 
 # Import / Parse-Check
@@ -161,13 +161,13 @@ assets/music/menu_loop.ogg    Menü-Musik (CC0, MintoDog — "Neon sign Circuit 
 assets/sfx/*.wav              Soundeffekte (crack_hit, crack, win, powerup, tap, click)
 assets/fonts/                 Titan One, Varela Round (OFL) + DejaVu Sans (Fallback)
 scripts/
-  game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker/auto_power/auto_crit/auto_twin), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, upgrade_max_level/maxed, auto_power_bonus/auto_damage_per_hit/auto_crit_every/auto_twin_hits, cheapest_upgrade_price/can_buy_any, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
+  game_state.gd               Autoload: Save v2 (user://save.json), Splitters, max_unlocked, collected (25er-Sammlung), Upgrades (damage/coin/autoclicker/auto_power/auto_crit/auto_twin; alle endlos), Idle (automat/value/offline), Momentum-Helfer, Preise/Käufe, auto_overflow_damage/auto_hammer_bonus/auto_power_bonus/auto_damage_per_hit/auto_crit_every/auto_crit_mult/auto_twin_hits, cheapest_upgrade_price/can_buy_any, Offline-Kasse, globale Musik, SFX, Settings (lang en default, music, sfx, reduce_motion, vibration, llm)
   level_generator.gd          Kisten-Generator: Tier (alle 5), HP (×1,36, Kiste 1 = 3), fragile (6)/golden (7)/tnt (11), Hit-/Break-Coins, nächster Meilenstein
   crack_crate.gd              Kisten-Zustand: hp_max/hp/damage_done/broken, apply_hit(damage) -> {broken, hp, hp_max, damage_done, progress}
   llm_coach.gd                optionaler OpenAI-kompatibler LLM-Coach (Taunts + AI Tip, offline Fallback)
   crate_library.gd            GLB-Lader + deterministische sequenzielle Modellwahl pro Kistennummer + display_name für Sammlung/Feier + STYLES/style_for_index (7 grafische Stil-Kisten)
   crate3d_view.gd             3D-Kiste: Press=sofortiger Physik-Raycast-Hit (Fallback AABB-Slab), Drag-Rotation nur User (Trägheit, kein Autospin), Zoom (Mausrad/Magnify/Pinch, remembered_zoom), Crack-Decal-Billboards an Tap-Punkten, Gold-Glint (Spawn/Despawn/Trefferradius/Crit), Labels, Jolt, Pop, Auto-Hit, Explode in Modellteile, Madness-Glow, Stil-Shader + realistische PBR-Materialien/Schatten (_apply_style)
-  shop_panel.gd               In-Game-Shop-Overlay: Hammer, Feinere Späne, Auto-Hammer-Speed (MAX-Button), AUTO-HAMMER MODULES (Heavy Auto-Hammer, Auto Glint, Twin Hammers; Unlock Kiste 6), Auto-Cracker/Idle, pausiert das Spiel
+  shop_panel.gd               In-Game-Shop-Overlay: Hammer, Feinere Späne, Auto-Hammer-Speed (endlos), AUTO-HAMMER MODULES (Heavy Auto-Hammer, Auto Glint, Twin Hammers; endlos, Unlock Kiste 6), Auto-Cracker/Idle, pausiert das Spiel
   loc.gd                      Lokalisierung EN (default) / DE — alle UI-Strings über Loc.t(key[, args])
   menu3d.gd                   MenuCrateField: Candy-Gradient + 3D-Kisten/Kugeln, Explosionen & Chaos nach Fortschritt
   juice_button.gd             Button mit Squeeze/Stretch-Wippen + Druck-Feder
@@ -180,7 +180,7 @@ tools/
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3 (512², Neon-Spinnennetz, 3× SSAA)
   sfx/build_sfx.py            Synthese von crack_hit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (133 Checks)
+tests/test_core.gd            Headless-Tests (139 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 
