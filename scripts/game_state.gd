@@ -13,15 +13,15 @@ const UPGRADE_BASE := {
 	"automat": 120, "value": 150, "offline": 100,
 }
 const UPGRADE_GROWTH := {
-	"damage": 1.5, "coin": 1.65, "autoclicker": 1.6,
-	"auto_power": 1.55, "auto_crit": 2.2, "auto_twin": 2.5,
+	"damage": 1.5, "coin": 1.65, "autoclicker": 1.4,
+	"auto_power": 1.45, "auto_crit": 1.6, "auto_twin": 1.5,
 	"automat": 2.0, "value": 2.0, "offline": 2.0,
 }
 const AUTO_UPGRADE_KEYS := ["autoclicker", "auto_power", "auto_crit", "auto_twin"]
 const AUTOCLICKER_UNLOCK_LEVEL := 6
-const AUTOCLICKER_BASE_INTERVAL := 1.8
-const AUTOCLICKER_SPEEDUP := 0.85
-const AUTOCLICKER_INTERVAL_FLOOR := 0.0005   # reine Zahlenbremse (Lv ~52, praktisch unerreichbar)
+const AUTOCLICKER_BASE_INTERVAL := 1.0
+const AUTOCLICKER_SPEEDUP := 0.82
+const AUTOCLICKER_INTERVAL_FLOOR := 0.0005   # reine Zahlenbremse ab Lv 40 (~2000 Hits/s)
 const AUTO_TWIN_DAMAGE_MULT := 0.5
 const COIN_UPGRADE_STEP := 0.25
 const MOMENTUM_MAX := 5.0
@@ -176,12 +176,17 @@ func can_buy_any(current_crate: int = 1) -> bool:
 func damage_per_hit() -> int:
 	return 1 + int(upgrades.get("damage", 0))
 
-func auto_power_bonus() -> int:
-	return int(upgrades.get("auto_power", 0))
-
 func auto_damage_per_hit() -> int:
-	## Schaden eines Auto-Hammer-Schwungs: voller Hammer-Schaden + Heavy-Hammer-Bonus.
-	return damage_per_hit() + auto_power_bonus()
+	## Auto-Schaden: Hammer-Schaden × 1,25 pro Heavy-Stufe (mind. +1 pro Stufe), endlos.
+	var base := damage_per_hit()
+	var lv := int(upgrades.get("auto_power", 0))
+	if lv <= 0:
+		return base
+	return maxi(base + lv, int(round(float(base) * pow(1.25, float(lv)))))
+
+func auto_power_bonus() -> int:
+	## Zusatzschaden ueber dem normalen Hammer-Schaden (fuer Crate3DView.auto_hit).
+	return maxi(0, auto_damage_per_hit() - damage_per_hit())
 
 func auto_crit_every() -> int:
 	## Jeder N-te Auto-Hit wird zum Crit: Lv1=4, Lv2=3, Lv3=2, Lv4+=1 (jeder Hit); 0 = aus.
@@ -191,9 +196,11 @@ func auto_crit_every() -> int:
 	return maxi(1, 5 - lv)
 
 func auto_crit_mult() -> int:
-	## Crit-Multiplikator der Auto-Glints: x3 bis Lv4, danach +1 pro Stufe (endlos).
+	## Crit-Multiplikator der Auto-Glints: x3 bis Lv4, danach ×1,35 pro Stufe (endlos).
 	var lv := int(upgrades.get("auto_crit", 0))
-	return maxi(3, lv - 1)
+	if lv <= 4:
+		return 3
+	return maxi(3, int(round(3.0 * pow(1.35, float(lv - 4)))))
 
 func auto_twin_hits() -> int:
 	## Zusaetzliche Auto-Treffer pro Schwung (Twin Hammers), endlos +1 pro Stufe, je 50 % Schaden.
@@ -208,7 +215,7 @@ func momentum_multiplier(momentum: float) -> float:
 
 func autoclicker_interval() -> float:
 	## Sekunden zwischen automatischen Treffern; sinkt endlos pro Stufe (kein Cap, kein MAX).
-	## Beispiel: Lv 23 = 0,0504 s, Lv 24 = 0,0429 s, Lv 25 = 0,0364 s, Lv 30 = 0,0161 s.
+	## Beispiel: Lv 10 = 0,168 s, Lv 20 = 0,0230 s, Lv 25 = 0,00854 s, Lv 35 = 0,00117 s.
 	var lv := int(upgrades.get("autoclicker", 0))
 	if lv <= 0:
 		return 0.0

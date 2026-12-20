@@ -37,7 +37,7 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
   - **Fragile** (jede 6. Kiste): halbe HP (aufgerundet, min. 1) — schneller Breather.
   - **Golden** (jede 7. Kiste): **3× Bruch-Bonus**, goldene Palette + Titel.
   - **TNT** (jede 11. Kiste): **2× Bruch-Bonus** + Kettenexplosion/„TNT CHAIN!".
-- **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Ohne das Modul *Auto Glint* trifft der Auto-Hammer keine Crits; mit Auto Glint wird jeder N-te Auto-Hit zum Crit (3×, ab Lv 5 mit +1× Multiplikator pro Stufe; unabhängig vom Gold-Glint).
+- **Goldener Glint = Crit:** Alle ~3–4,5 s erscheint für 4,8 s ein pulsierender goldener Glint auf einer zugewandten Fläche (sichtbarer Stern, kein Versteckspiel). Ein manueller Tap darauf zählt **3× Schaden** (Crit) und **3× Splitters**; danach verschwindet er. Ohne das Modul *Auto Glint* trifft der Auto-Hammer keine Crits; mit Auto Glint wird jeder N-te Auto-Hit zum Crit (3×; ab Lv 5 wächst der Crit-Multiplikator ×1,35 pro Stufe; unabhängig vom Gold-Glint).
 - **Momentum → MADNESS:** Manuelle Hits geben +1,0 Momentum, Auto-Hits +0,15, Crits +0,5 extra; Momentum klingt mit 0,55/s ab (kein harter Reset) und **bleibt beim Kistenwechsel erhalten** (Carry-over: die nächste Kiste startet mit dem aufgebauten Momentum bzw. Madness-Zustand). Multiplikator `1 + Momentum × 0,2` (max **x2,0**). Ist der Balken voll (mit Hysterese bis 4,2), läuft **MADNESS**: x2 Splitters, Regenbogen-Glühen der Kiste, Dauer-Konfetti, weiterhin kein Autospin.
 - **Splitters rollen hoch:** Der Kontostand springt nicht, sondern tickt animiert zum Zielwert hoch und poppt bei jedem Einkommen; Routine-Hits, Crit-Pop (`CRIT! ×3`-Stempel in 2D) und Brüche staffeln das Feedback. Die Feier zeigt eindeutig **`CRATE TOTAL +N`** und schlüsselt die Kiste auf: **`+X taps · +Y break`** (bei erstmaligem Modell zusätzlich `· +Z bonus`). Jeder Tap/Break/Bonus wird sofort gutgeschrieben; das Overlay ist die Summe der ganzen Kiste.
 - **Grafische Stile (7 Stil-Kisten im 25er-Set):**
@@ -59,11 +59,11 @@ Ziele: **Android zuerst**, danach Windows/Linux/Steam. **UI-Standardsprache: Eng
 - **In-Game-Shop (SHOP-Button, pausiert Kiste, Momentum & Auto-Hammer):**
   - **Hammer** — +1 Schaden pro Tap; Preis `15 × 1,5^Lv`.
   - **Finer shavings** — +25 % Splitters pro Treffer; Preis `25 × 1,65^Lv`.
-  - **Auto-Hammer (Speed)** — ab **Kiste 6**, **wirklich endlos ohne MAX/Cap**; Preis `25 × 1,6^Lv`. Trifft automatisch, voller Hammer-Schaden, **halbe Splitters**. Intervall `1,8 s × 0,85^(Lv−1)` **ohne Tempolimit**: Lv 23 = 0,0504 s, Lv 24 = 0,0429 s, Lv 25 = 0,0364 s, Lv 30 = 0,0161 s, Lv 45 = 0,00141 s … (nur eine Zahlenbremse bei 0,0005 s ab ~Lv 52). Der Game-Loop akkumuliert Zeit (`_auto_t += delta`) und verarbeitet mehrere Schwünge pro Frame; es gibt immer einen kaufbaren Buy-Button.
+  - **Auto-Hammer (Speed)** — ab **Kiste 6**, **wirklich endlos ohne MAX/Cap**; Preis `25 × 1,4^Lv`. Trifft automatisch, voller Hammer-Schaden, **halbe Splitters**. Intervall `1,0 s × 0,82^(Lv−1)` **ohne Tempolimit**: Lv 1 = 1,0 s, Lv 5 = 0,452 s, Lv 10 = 0,168 s, Lv 20 = 0,0230 s, Lv 25 = 0,00854 s, Lv 35 = 0,00117 s … (nur eine Zahlenbremse bei 0,0005 s ab Lv 40, ~2000 Hits/s). Der Game-Loop akkumuliert Zeit (`_auto_t += delta`) und verarbeitet mehrere Schwünge pro Frame; es gibt immer einen kaufbaren Buy-Button.
   - **Auto-Hammer-Module** (im Shop unter `AUTO-HAMMER MODULES`, ebenfalls ab Kiste 6, alle endlos; `docs/screenshots/auto_hammer.png`):
-    - **Heavy Auto-Hammer** — Kosten `35 × 1,55^Lv` (35, 54, 84, …), **+1 Auto-Schaden pro Stufe** (unbegrenzt); Auto-Schaden = Hammer-Schaden + Heavy-Bonus.
-    - **Auto Glint** — Kosten `60 × 2,2^Lv` (60, 132, 290, 639, …), **endlos**: Lv 1–4 → jeder **4. / 3. / 2. / 1.** Auto-Hit ist ein **3× Crit** (ab Lv 4 jeder Hit); ab Lv 5 steigt der Crit-Multiplikator **+1× pro Stufe** (Lv 5 = ×4, Lv 6 = ×5, …), Splitters ×3.
-    - **Twin Hammers** — Kosten `90 × 2,5^Lv` (90, 225, 563, …), **endlos**: **+1 Extra-Auto-Treffer pro Stufe** pro Schwung mit je **50 % Schaden** (Lv 3 = +3, Lv 5 = +5, …; keine Extra-Crits).
+    - **Heavy Auto-Hammer** — Kosten `35 × 1,45^Lv` (35, 51, 74, …), **Auto-Schaden ×1,25 pro Stufe** (mind. +1 Schaden pro Stufe, unbegrenzt; Lv 10 bei 11 Basisschaden = 102).
+    - **Auto Glint** — Kosten `60 × 1,6^Lv` (60, 96, 154, 246, …), **endlos**: Lv 1–4 → jeder **4. / 3. / 2. / 1.** Auto-Hit ist ein **3× Crit** (ab Lv 4 jeder Hit); ab Lv 5 wächst der Crit-Multiplikator **×1,35 pro Stufe** (Lv 5 = ×4, Lv 6 = ×5, Lv 15 = ×81, …), Splitters ×3.
+    - **Twin Hammers** — Kosten `90 × 1,5^Lv` (90, 135, 203, 304, …), **endlos**: **+1 Extra-Auto-Treffer pro Stufe** pro Schwung mit je **50 % Schaden** (Lv 3 = +3, Lv 5 = +5, …; keine Extra-Crits).
   - **Auto-Cracker (Idle, gebufft):** Kasse füllt online + offline (Kappe 2 h + 1 h pro „Night shift"), `COLLECT ◆ N` im HUD und im Shop. **Rate +1,0 Kiste/Min pro Stufe** (`automat` `120 × 2^Lv`, vorher 0,5), **Wert +50 % pro Stufe** (`value` `150 × 2^Lv`, vorher 25 %) auf Basis **`10 + 4×Kisten-Tier`** — skaliert also mit dem Fortschritt (z. B. Tier 0 Lv 2 = 20/Kiste, Tier 19 Lv 2 = 172/Kiste). Offline-Kappe `100 × 2^Lv`. Deutlich schnelleres Sammeln als vorher: 2× Rate, 2× Wert-Skalierung + Tier-Bonus.
 - **Kein Fail-State:** Kein Timer, keine Sterne, kein Timeout-Overlay. Beim Bruch gibt es `CRATE CRACKED!` + Gesamt-Splitters (+ Bonus), bei Spezialkisten/Tier-Bumps/Madness zusätzlich „ALLES EXPLODIERT!" (Bonbon-Boxen, Konfetti-Bursts).
 - **Feedback-Budget (gegen Effekt-Überladung):** Routine-Hit = winzige Kiste-Pop/Jolt, 1,8 px Micro-Shake, 5 Krümel, leiser Sound, `+N`-Zahl; Crit = 7 px Shake (0,18 s), 35 ms Hitstop, 18 ms Vibration, 26 Partikel, Gold-Flash; Bruch = 15–22 px Shake (0,34 s), 50 ms Hitstop, 32 ms Vibration, 90 Partikel, Flash. **Accessibility:** *Reduce motion* schaltet Shake/Hitstop ab und reduziert Partikel; *Vibration* ist separat schaltbar (nur auf Mobile, Crit/Bruch).
@@ -182,7 +182,7 @@ tools/
   logo/prepare_logo.py       Hintergrund entfernen, zuschneiden, Logo + Icons/Adaptive-Icons ableiten
   textures/build_crack_decals.py  Crack-Decal-Texturen Stufe 1–3 (512², Neon-Spinnennetz, 3× SSAA)
   sfx/build_sfx.py            Synthese von crack_hit.wav + crit.wav (100 % lizenzfrei)
-tests/test_core.gd            Headless-Tests (145 Checks)
+tests/test_core.gd            Headless-Tests (147 Checks)
 AGENTS.md / CLAUDE.md         Agent-Leitfaden (Godot-Version, GDScript, .tscn-Vorsicht, Pipelines, Fallen)
 ```
 

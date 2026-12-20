@@ -128,10 +128,10 @@ func _test_upgrades() -> void:
 	check(gs.upgrade_price("autoclicker") == 25, "Auto-Hammer Basispreis 25")
 	check(not gs.buy_upgrade("autoclicker", 5), "Auto-Hammer gesperrt vor Kiste 6")
 	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer ab Kiste 6 kaufbar")
-	check(is_equal_approx(gs.autoclicker_interval(), 1.8), "Auto-Hammer Lv 1: alle 1.8 s")
+	check(is_equal_approx(gs.autoclicker_interval(), 1.0), "Auto-Hammer Lv 1: alle 1.0 s")
 	gs.splitters = 1000
 	check(gs.buy_upgrade("autoclicker", 6), "Auto-Hammer Lv 2 kaufbar")
-	check(gs.autoclicker_interval() < 1.8, "Auto-Hammer Lv 2 schneller")
+	check(gs.autoclicker_interval() < 1.0, "Auto-Hammer Lv 2 schneller")
 	gs.upgrades["autoclicker"] = 60
 	check(gs.autoclicker_interval() > 0.0 and gs.autoclicker_interval() < 0.001, "Auto-Intervall sinkt endlos (Lv 60)")
 	check(gs.upgrade_price("autoclicker") > 25, "Auto-Hammer-Preis steigt")
@@ -266,9 +266,9 @@ func _test_auto_hammer_modules() -> void:
 	var i24: float = gs.autoclicker_interval()
 	gs.upgrades["autoclicker"] = 25
 	var i25: float = gs.autoclicker_interval()
-	check(i23 > 0.045 and i23 < 0.055, "Auto-Hammer Lv 23: 0.0504 s")
-	check(i24 < i23 and i24 > 0.035, "Auto-Hammer Lv 24: 0.0429 s (schneller als Lv 23)")
-	check(i25 < i24 and i25 > 0.030, "Auto-Hammer Lv 25: 0.0364 s (weiter schneller)")
+	check(i23 > 0.012 and i23 < 0.013, "Auto-Hammer Lv 23: 0.0127 s")
+	check(i24 < i23 and i24 > 0.010, "Auto-Hammer Lv 24: 0.0104 s (schneller als Lv 23)")
+	check(i25 < i24 and i25 > 0.008, "Auto-Hammer Lv 25: 0.00854 s (weiter schneller)")
 	gs.splitters = gs.upgrade_price("autoclicker")
 	var lv_before_speed: int = gs.upgrade_level("autoclicker")
 	check(gs.buy_upgrade("autoclicker", 6) and gs.upgrade_level("autoclicker") == lv_before_speed + 1, "Auto-Hammer endlos kaufbar (Lv 26)")
@@ -283,7 +283,12 @@ func _test_auto_hammer_modules() -> void:
 	gs.splitters = 99999999
 	check(gs.buy_upgrade("auto_power", 6), "Heavy Auto-Hammer ab Kiste 6 kaufbar")
 	check(gs.auto_power_bonus() == 1 and gs.auto_damage_per_hit() == gs.damage_per_hit() + 1, "Heavy Auto-Hammer: +1 Auto-Schaden")
-	check(gs.upgrade_price("auto_power") == 54, "Heavy Auto-Hammer Preis steigt (54)")
+	check(gs.upgrade_price("auto_power") == 51, "Heavy Auto-Hammer Preis steigt (51)")
+	gs.upgrades["damage"] = 10
+	gs.upgrades["auto_power"] = 10
+	check(gs.auto_damage_per_hit() == 102, "Heavy skaliert x1,25 pro Stufe (Lv 10: 102)")
+	gs.upgrades["damage"] = 0
+	gs.upgrades["auto_power"] = 0
 	# --- Auto Glint: endlos, Lv4 jeder Hit Crit, danach +1x Multiplikator ---
 	gs.upgrades["auto_crit"] = 0
 	check(gs.auto_crit_every() == 0 and gs.auto_crit_mult() == 3, "Auto-Glint initial aus (x3)")
@@ -295,6 +300,8 @@ func _test_auto_hammer_modules() -> void:
 	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_every() == 1 and gs.auto_crit_mult() == 4, "Auto-Glint Lv 5: jeder Hit Crit x4 (kein MAX)")
 	check(gs.buy_upgrade("auto_crit", 6) and gs.auto_crit_mult() == 5, "Auto-Glint Lv 6: Crit x5 (endlos)")
 	check(gs.upgrade_price("auto_crit") > 290, "Auto-Glint-Preis steigt ueber Lv 3 hinaus")
+	gs.upgrades["auto_crit"] = 15
+	check(gs.auto_crit_mult() > 20, "Auto-Glint skaliert endlos (Lv 15: x81)")
 	# --- Twin Hammers: endlos +1 Extra-Treffer pro Stufe ---
 	gs.upgrades["auto_twin"] = 0
 	check(gs.auto_twin_hits() == 0, "Twin Hammers initial 0")
