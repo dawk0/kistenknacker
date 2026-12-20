@@ -21,7 +21,7 @@ const AUTO_UPGRADE_KEYS := ["autoclicker", "auto_power", "auto_crit", "auto_twin
 const AUTOCLICKER_UNLOCK_LEVEL := 6
 const AUTOCLICKER_BASE_INTERVAL := 1.0
 const AUTOCLICKER_SPEEDUP := 0.82
-const AUTOCLICKER_INTERVAL_FLOOR := 0.0005   # reine Zahlenbremse ab Lv 40 (~2000 Hits/s)
+const AUTOCLICKER_INTERVAL_FLOOR := 1e-12    # reine Gleitpunkt-/Loop-Bremse (~Lv 140); extrem hohe Raten werden gebuendelt
 const AUTO_TWIN_DAMAGE_MULT := 0.5
 const COIN_UPGRADE_STEP := 0.25
 const MOMENTUM_MAX := 5.0
@@ -224,6 +224,22 @@ func autoclicker_interval() -> float:
 func autoclicker_unlocked(crate_number: int = 1) -> bool:
 	## Auto-Hammer wird ab Kiste 6 im Shop freigeschaltet (hoechster Fortschritt zaehlt).
 	return maxi(max_unlocked, crate_number) >= AUTOCLICKER_UNLOCK_LEVEL
+
+func auto_batch_damage(start_swing: int, swings: int) -> float:
+	## Aggregierter Auto-Hammer-Schaden fuer `swings` Schwuerge ab Schwungzaehler `start_swing`
+	## (gleiches Crit-Muster wie der Einzel-Loop inkl. Twin-Hits). Fuer sehr hohe Late-Game-Raten.
+	if swings <= 0:
+		return 0.0
+	var every := auto_crit_every()
+	var crit_hits := 0
+	if every > 0:
+		crit_hits = int(floor(float(start_swing + swings) / float(every))) - int(floor(float(start_swing) / float(every)))
+	var base := float(maxi(1, auto_damage_per_hit()))
+	var twin_each := float(maxi(1, int(round(base * AUTO_TWIN_DAMAGE_MULT))))
+	var twin_sum := float(auto_twin_hits()) * twin_each
+	var normal_dmg := base + twin_sum
+	var crit_dmg := base * float(maxi(1, auto_crit_mult())) + twin_sum
+	return float(crit_hits) * crit_dmg + float(swings - crit_hits) * normal_dmg
 
 # --- Idle-Automat (Auto-Cracker) ------------------------------------------
 

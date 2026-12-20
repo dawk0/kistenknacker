@@ -28,6 +28,7 @@ func _init() -> void:
 	_test_idle_and_save()
 	_test_autoclicker()
 	_test_auto_hammer_modules()
+	_test_auto_batch()
 	_test_glitches()
 	_test_crate_styles()
 	print("TESTS %s (failures=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
@@ -274,6 +275,13 @@ func _test_auto_hammer_modules() -> void:
 	check(gs.buy_upgrade("autoclicker", 6) and gs.upgrade_level("autoclicker") == lv_before_speed + 1, "Auto-Hammer endlos kaufbar (Lv 26)")
 	gs.upgrades["autoclicker"] = 60
 	check(gs.autoclicker_interval() > 0.0 and gs.autoclicker_interval() < 0.001, "Lv 60: Intervall weiter gesunken, kein 0.05-s-Cap")
+	gs.upgrades["autoclicker"] = 58
+	var i58: float = gs.autoclicker_interval()
+	gs.upgrades["autoclicker"] = 59
+	var i59: float = gs.autoclicker_interval()
+	gs.upgrades["autoclicker"] = 60
+	var i60: float = gs.autoclicker_interval()
+	check(i58 > i59 and i59 > i60 and i58 < 0.0005 and i60 > 0.0, "Speed sinkt jenseits Lv 58 weiter (kein 0.0005-s-Floor)")
 	check(gs.auto_damage_per_hit() == gs.damage_per_hit(), "Speed gibt keinen versteckten Schadensbonus (nur Tempo)")
 	# --- Heavy Auto-Hammer ---
 	gs.upgrades["autoclicker"] = 0
@@ -323,6 +331,21 @@ func _test_auto_hammer_modules() -> void:
 	gs2.free()
 	gs.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save_auto.json"))
+
+func _test_auto_batch() -> void:
+	var gs = GameStateScript.new()
+	gs.save_path = "user://test_save.json"
+	gs.upgrades = {"damage": 0, "coin": 0, "autoclicker": 58, "auto_power": 0, "auto_crit": 0, "auto_twin": 0}
+	check(is_equal_approx(gs.auto_batch_damage(0, 10), 10.0), "Batch-Schaden 10 Schwünge ohne Crit/Twin = 10")
+	gs.upgrades["auto_crit"] = 1
+	check(is_equal_approx(gs.auto_batch_damage(0, 8), 12.0), "Batch-Schaden Crit-Muster: 2 Crits + 6 normal = 12")
+	check(is_equal_approx(gs.auto_batch_damage(3, 1), 3.0), "Batch-Schaden Crit-Phase ab Schwung 3 = Crit")
+	gs.upgrades["auto_crit"] = 4
+	check(is_equal_approx(gs.auto_batch_damage(0, 10), 30.0), "Batch-Schaden Lv 4: jeder Hit Crit x3 = 30")
+	gs.upgrades["auto_crit"] = 0
+	gs.upgrades["auto_twin"] = 2
+	check(is_equal_approx(gs.auto_batch_damage(0, 5), 15.0), "Batch-Schaden Twin Lv 2: 1 + 2*1 je Schwung = 15")
+	gs.free()
 
 func _test_glitches() -> void:
 	check(is_equal_approx(LG.weirdness_for(10), 0.0), "Weirdness Kiste 10 = 0")

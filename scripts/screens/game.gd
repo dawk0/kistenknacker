@@ -10,6 +10,9 @@ extends Control
 signal nav(where: String, arg)
 signal toast_requested(text: String)
 
+const AUTO_BATCH_SWING_THRESHOLD := 16
+const AUTO_BATCH_HIT_THRESHOLD := 96
+
 var crate_number: int = 1
 var data: Dictionary = {}
 var crate_style: String = "default"
@@ -396,8 +399,9 @@ func _process(delta: float) -> void:
 	_apply_damage_stats()
 	if data.is_empty() or finished or resolving or _shop_open:
 		return
-	# Auto-Hammer: endlose Geschwindigkeit (Intervall sinkt ohne Cap) -> Zeit-Akkumulator,
-	# ggf. mehrere Schwuenge pro Frame. Auto-Glint (jeder N-te Hit Crit), Heavy-Bonus, Twin-Hits.
+	# Auto-Hammer: endlose Geschwindigkeit (Intervall sinkt ohne Cap) -> Zeit-Akkumulator.
+	# Bei sehr hohen Raten (viele Schwünge/Hits pro Frame) laeuft ein aggregierter Batch-Treffer
+	# statt zehntausender Einzel-Calls; Crit-Muster, Twin-Hits, Schaden und Coins bleiben identisch.
 	var interval := GameState.autoclicker_interval()
 	if interval > 0.0 and GameState.autoclicker_unlocked(crate_number) and crate3d != null and not crate3d._opened:
 		_auto_t += delta
@@ -405,6 +409,10 @@ func _process(delta: float) -> void:
 		if _auto_t >= interval:
 			swings = int(floor(_auto_t / interval))
 			_auto_t -= float(swings) * interval
+		var twin_per_swing := GameState.auto_twin_hits()
+		if swings > 0 and (swings > AUTO_BATCH_SWING_THRESHOLD or swings * (1 + twin_per_swing) > AUTO_BATCH_HIT_THRESHOLD):
+			_auto_swing_batch(swings)
+			swings = 0
 		for s in swings:
 			if finished or resolving or _shop_open or crate3d == null or not is_instance_valid(crate3d) or crate3d._opened:
 				break
@@ -415,7 +423,7 @@ func _process(delta: float) -> void:
 			crate3d.auto_hit(is_crit, bonus, 1.0, GameState.auto_crit_mult())
 			if finished or resolving or _shop_open or crate3d._opened:
 				break
-			for i in GameState.auto_twin_hits():
+			for i in twin_per_swing:
 				if crate3d == null or not is_instance_valid(crate3d) or crate3d._opened or finished or resolving or _shop_open:
 					break
 				crate3d.auto_hit(false, bonus, GameState.AUTO_TWIN_DAMAGE_MULT)
@@ -442,6 +450,36 @@ func _process(delta: float) -> void:
 		if _chaos_t <= 0.0:
 			_chaos_t = 0.7
 			_spawn_confetti(_crate_screen_pos() + Vector2(randf_range(-160.0, 160.0), randf_range(-140.0, 140.0)), 7, 380.0)
+
+func _auto_swing_batch(swings: int) -> void:
+	## Aggregiert sehr hohe Auto-Hammer-Raten zu einem Strike-Event/Frame (fixe Kosten statt O(swings)).
+	if swings <= 0 or crate3d == null or not is_instance_valid(crate3d) or crate3d._opened or finished or resolving or _shop_open or crack == null:
+		return
+	var crit_every := GameState.auto_crit_every()
+	var twin_per := GameState.auto_twin_hits()
+	var hp_left := crack.hp
+	var total_dmg := GameState.auto_batch_damage(_auto_swing, swings)
+	var use_swings := swings
+	var will_break := total_dmg >= float(hp_left)
+	if will_break:
+		var lo := 1
+		var hi := swings
+		while lo < hi:
+			var mid := lo + int((hi - lo) / 2)
+			if GameState.auto_batch_damage(_auto_swing, mid) >= float(hp_left):
+				hi = mid
+			else:
+				lo = mid + 1
+		use_swings = lo
+		total_dmg = GameState.auto_batch_damage(_auto_swing, use_swings)
+	var crit_hits := 0
+	if crit_every > 0:
+		crit_hits = int(floor(float(_auto_swing + use_swings) / float(crit_every))) - int(floor(float(_auto_swing) / float(crit_every)))
+	var main_hits := use_swings
+	var twin_hits := use_swings * twin_per
+	_auto_swing += use_swings
+	var dmg := hp_left if will_break else maxi(1, int(total_dmg))
+	crate3d.auto_batch(main_hits, crit_hits, twin_hits, dmg)
 
 func _on_balance_changed(total: int) -> void:
 	_balance_target = total
@@ -541,13 +579,24 @@ func _on_struck(info: Dictionary) -> void:
 	var crit: bool = bool(info.get("crit", false))
 	var broken: bool = bool(info.get("broken", false))
 	var progress: float = float(info.get("progress", 0.0))
-	# Momentum steigt bei manuellen Hits (Auto nur wenig), Crit gibt Bonus
-	var gain: float = GameState.MOMENTUM_AUTO_GAIN if is_auto else GameState.MOMENTUM_MANUAL_GAIN
-	if crit:
+	var main_hits: int = int(info.get("main_hits", 1))
+	var crit_hits: int = int(info.get("crit_hits", 1 if crit else 0))
+	var twin_hits: int = int(info.get("twin_hits", 0))
+	# Momentum steigt bei manuellen Hits (Auto nur wenig), Crit gibt Bonus; Batch summiert alle Hits.
+	var gain: float = (GameState.MOMENTUM_AUTO_GAIN if is_auto else GameState.MOMENTUM_MANUAL_GAIN) * float(main_hits + twin_hits)
+	if is_auto:
+		gain += GameState.MOMENTUM_CRIT_BONUS * float(crit_hits)
+	elif crit:
 		gain += GameState.MOMENTUM_CRIT_BONUS
 	momentum = clampf(momentum + gain, 0.0, GameState.MOMENTUM_MAX)
 	var mult: float = GameState.momentum_multiplier(momentum)
-	var coins: int = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, crit, is_auto)
+	var coins: int
+	if is_auto and bool(info.get("batch", false)):
+		var crit_coin: int = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, true, true)
+		var normal_coin: int = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, false, true)
+		coins = crit_hits * crit_coin + (main_hits - crit_hits + twin_hits) * normal_coin
+	else:
+		coins = LevelGenerator.hit_coins(data, GameState.coin_multiplier(), mult, crit, is_auto)
 	_crate_gain += coins
 	_tap_gain += coins
 	GameState.add_splitters(coins)
@@ -648,6 +697,9 @@ func _update_momentum_ui() -> void:
 func _on_crate_broken() -> void:
 	if finished or resolving:
 		return
+	if _auto_coin_pending > 0:
+		_spawn_coin_float(_auto_coin_pending, false, true)
+		_auto_coin_pending = 0
 	finished = true
 	resolving = true
 	var ctype := str(data.get("type", "normal"))

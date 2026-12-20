@@ -82,7 +82,9 @@ func _fmt_interval(v: float) -> String:
 		return "%.3f s" % v
 	if v >= 0.001:
 		return "%.4f s" % v
-	return "%.5f s" % v
+	if v >= 0.000001:
+		return "%.6f s" % v
+	return "%.2e s" % v
 
 func _buy_upgrade(key: String) -> void:
 	if GameState.buy_upgrade(key, crate_number):

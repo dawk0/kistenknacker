@@ -859,7 +859,28 @@ func auto_hit(crit: bool = false, bonus_damage: int = 0, damage_mult: float = 1.
 	var dmg := base * (maxi(1, crit_mult) if crit else 1)
 	_apply_strike(hit_local, true, crit, dmg, show_fx)
 
-func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int, fx_allowed: bool = true) -> void:
+func auto_batch(main_hits: int, crit_hits: int, twin_hits: int, total_damage: int) -> void:
+	## Gebuendelter Auto-Hammer-Treffer fuer sehr hohe Late-Game-Raten: ein Strike-Event,
+	## Schaden/Coins/Momentum sind in GameState/GameScreen aggregiert; FX bleiben gedrosselt.
+	if crate == null or _opened or _root == null or main_hits <= 0:
+		return
+	var show_fx := _auto_fx_cd <= 0.0
+	var hit_local := Vector3.ZERO
+	if show_fx:
+		_auto_fx_cd = AUTO_FX_INTERVAL
+		var faces := _visible_faces()
+		var face: int = int(faces[randi() % faces.size()])
+		var n: Vector3 = FACES[face]["n"]
+		var sample := _face_sample_local(face, randi() % 2, randi() % 2)
+		hit_local = _surface_point(sample, n)
+	_apply_strike(hit_local, true, crit_hits > 0, maxi(1, total_damage), show_fx, {
+		"batch": true,
+		"main_hits": main_hits,
+		"crit_hits": crit_hits,
+		"twin_hits": twin_hits,
+	})
+
+func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int, fx_allowed: bool = true, extra_info: Dictionary = {}) -> void:
 	if crate == null or _opened:
 		return
 	var res: Dictionary = crate.apply_hit(damage)
@@ -875,6 +896,8 @@ func _apply_strike(hit_local: Vector3, is_auto: bool, crit: bool, damage: int, f
 		"damage_done": int(res["damage_done"]),
 		"progress": progress,
 	}
+	for k in extra_info:
+		info[k] = extra_info[k]
 	if broken:
 		_opened = true
 		_jolt_t = 0.0
